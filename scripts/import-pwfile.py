@@ -9,12 +9,48 @@ PMSS design 6.2, step 5. Rules:
   - only $7$ hashes (same encoding DynSec uses for "encoded_password")
   - only clients that already exist in DYNSEC_JSON (created during bootstrap)
   - never for certificate clients (user names containing "=" or ",")
-  - the file is rewritten in place: owner and mode stay unchanged
+  - the file is replaced atomically (temporary file in the same directory,
+    then rename); owner and mode of the original are kept
 Run it only while no broker uses DYNSEC_JSON: DynSec reads the file at
 start and overwrites it on every change.
 """
 import json
+import os
 import sys
+import tempfile
+
+
+def write_atomic(path, data):
+    """Replace path with data without ever leaving a partial file.
+
+    The new content goes to a temporary file in the same directory, gets
+    the owner and mode of the original, is flushed to disk and then
+    renamed over the original. On any error the original is untouched.
+    """
+    st = os.stat(path)
+    directory = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(prefix=".import-pwfile-", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, st.st_mode & 0o7777)
+        if (st.st_uid, st.st_gid) != (os.geteuid(), os.getegid()):
+            os.chown(tmp, st.st_uid, st.st_gid)  # needs root, as with sudo
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+        raise
+    dfd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(dfd)
+    finally:
+        os.close(dfd)
 
 
 def main(argv):
@@ -59,12 +95,7 @@ def main(argv):
             c.pop(old, None)
         c["encoded_password"] = hashes[user]
 
-    # r+ and truncate keep inode, owner and mode of the file
-    with open(dynsec, "r+", encoding="utf-8") as f:
-        f.seek(0)
-        json.dump(data, f, indent=2)
-        f.write("\n")
-        f.truncate()
+    write_atomic(dynsec, data)
     print(f"hash taken over for: {', '.join(users)}")
     return 0
 

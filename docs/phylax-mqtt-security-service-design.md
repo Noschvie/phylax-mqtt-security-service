@@ -783,8 +783,9 @@ one shell session, since step 3 needs the one-time password from step 1.
     The script (`scripts/import-pwfile.py` in this repository)
     imports only `$7$` hashes, stores them as `encoded_password`, only for
     clients that have already been created and never for certificate
-    clients, and writes the file in place (ownership and permissions
-    remain unchanged). The `migrate_to_dynsec.py` shipped with Mosquitto 2.1
+    clients, and replaces the file atomically (temporary file in the same
+    directory, then rename; ownership and permissions remain unchanged, and
+    on an error the original stays intact). The `migrate_to_dynsec.py` shipped with Mosquitto 2.1
     is **not** used: it overwrites `mosquitto.conf`, creates its own roles,
     and sets `publishClientReceive` to allow.
 
