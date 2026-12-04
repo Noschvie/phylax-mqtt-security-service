@@ -680,11 +680,17 @@ rehearsal on 4.12.2026 with Mosquitto 2.1.4 in IOTstack, automated with
 > `eclipse-mosquitto:2.1.4-alpine`. Docker Hub has no tag `2.1.4` without
 > a suffix.
 
+The steps below show what `scripts/dynsec-bootstrap.sh` does; normally
+the script is used (`dynsec-bootstrap.sh ~/dynsec-bootstrap
+dynsec-bootstrap-commands.txt`). Run manually, steps 1 to 4 belong in
+one shell session, since step 3 needs the one-time password from step 1.
+
 1.  Initialize. `dynsec init` takes the one-time password as an optional
-    third argument; `scripts/dynsec-bootstrap.sh` generates a random one
-    and never shows it:
+    third argument. Generate a random one and keep it in the shell until
+    step 4; it is never shown or stored:
 
     ``` bash
+    ONE_TIME_PASSWORD=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
     docker run --rm --network none --entrypoint mosquitto_ctrl \
       -v ~/dynsec-bootstrap/data:/mosquitto/data \
       iotstack-mosquitto:latest \
@@ -707,7 +713,7 @@ rehearsal on 4.12.2026 with Mosquitto 2.1.4 in IOTstack, automated with
     ```
 
 3.  In the temporary container, run the following in sequence using
-    `mosquitto_ctrl -h 127.0.0.1 -u dynsec-bootstrap -P … dynsec`
+    `mosquitto_ctrl -h 127.0.0.1 -u dynsec-bootstrap -P "$ONE_TIME_PASSWORD" dynsec`
     (stdin `</dev/null`, otherwise `createClient` prompts for a password):
 
     ``` text
@@ -760,7 +766,8 @@ rehearsal on 4.12.2026 with Mosquitto 2.1.4 in IOTstack, automated with
     config” must therefore be checked; `scripts/dynsec-bootstrap.sh`
     aborts in that case.
 
-4.  Stop the temporary broker. The one-time password is then useless.
+4.  Stop the temporary broker and `unset ONE_TIME_PASSWORD`. The
+    one-time password is then useless.
 
 5.  Import the existing user's password hash while no broker
     is running (DynSec reads the file only at startup and overwrites it
