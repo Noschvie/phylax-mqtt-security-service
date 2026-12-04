@@ -737,6 +737,12 @@ one shell session, since step 3 needs the one-time password from step 1.
     addRoleACL role_legacy subscribePattern # allow
     createClient legacy-shared-user
     addClientRole legacy-shared-user role_legacy
+    createRole role_healthcheck
+    addRoleACL role_healthcheck publishClientSend iotstack/mosquitto/healthcheck allow
+    addRoleACL role_healthcheck publishClientReceive iotstack/mosquitto/healthcheck allow
+    addRoleACL role_healthcheck subscribeLiteral iotstack/mosquitto/healthcheck allow
+    createClient healthcheck-user
+    addClientRole healthcheck-user role_healthcheck
     addClientRole dynsec-bootstrap role_security_manager
     deleteRole admin
     deleteClient dynsec-bootstrap
@@ -746,19 +752,13 @@ one shell session, since step 3 needs the one-time password from step 1.
     `role_security_manager` so that it can still run `deleteClient` on itself
     after `deleteRole admin`.
 
-    With IOTstack, the container healthcheck (`HEALTHCHECK_USER`) also
-    needs a client, otherwise the container becomes `unhealthy` after
+    The six lines for `role_healthcheck` and `healthcheck-user` are needed
+    only with IOTstack: the container healthcheck (`HEALTHCHECK_USER`)
+    also needs a client, otherwise the container becomes `unhealthy` after
     activation. It gets its own user and a narrow role instead of
-    `role_legacy`:
-
-    ``` text
-    createRole role_healthcheck
-    addRoleACL role_healthcheck publishClientSend iotstack/mosquitto/healthcheck allow
-    addRoleACL role_healthcheck publishClientReceive iotstack/mosquitto/healthcheck allow
-    addRoleACL role_healthcheck subscribeLiteral iotstack/mosquitto/healthcheck allow
-    createClient healthcheck-user
-    addClientRole healthcheck-user role_healthcheck
-    ```
+    `role_legacy`. Without IOTstack, omit these lines. Like all other
+    objects, they must be created before the bootstrap admin is deleted
+    (same order as in `scripts/dynsec-bootstrap-commands.txt`).
 
     If the broker cannot read the file (wrong owner), DynSec does **not**
     fail but generates a default configuration with generated passwords
