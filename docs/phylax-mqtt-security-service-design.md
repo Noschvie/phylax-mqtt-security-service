@@ -807,10 +807,12 @@ one shell session, since step 3 needs the one-time password from step 1.
     clients with `role_security_manager`, directly or through a group),
     and replaces the file
     atomically (temporary file in the same directory, then rename;
-    ownership and permissions remain unchanged, and on an error the
-    original stays intact). The `migrate_to_dynsec.py` shipped with
-    Mosquitto 2.1 is **not** used: it overwrites `mosquitto.conf`, creates
-    its own roles, and sets `publishClientReceive` to allow.
+    ownership and permissions remain unchanged, and on an error before the
+    rename the original stays intact; if only the final directory sync
+    fails, the file is already replaced and the exit status is 3). The
+    `migrate_to_dynsec.py` shipped with Mosquitto 2.1 is **not** used: it
+    overwrites `mosquitto.conf`, creates its own roles, and sets
+    `publishClientReceive` to allow.
 
 6.  Check the result and copy it into the live data directory:
 

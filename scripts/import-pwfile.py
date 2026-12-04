@@ -15,6 +15,8 @@ PMSS design 6.2, step 5. Rules:
     usable on the password listeners
   - the file is replaced atomically (temporary file in the same directory,
     then rename); owner and mode of the original are kept
+Exit status: 0 done; 1 refused or failed, original untouched; 2 usage;
+3 original already replaced, but syncing the directory failed afterwards.
 Run it only while no broker uses DYNSEC_JSON: DynSec reads the file at
 start and overwrites it on every change.
 """
@@ -26,6 +28,11 @@ import tempfile
 RESERVED_PREFIX = "pmss-"            # design 7.3, SEC-23
 RESERVED_NAMES = {"dynsec-bootstrap"}  # bootstrap admin, design 6.2
 ADMIN_ROLE = "role_security_manager"
+EXIT_REPLACED_UNSYNCED = 3
+
+
+class DirectorySyncError(OSError):
+    """The file was already replaced; only its durability is unconfirmed."""
 
 
 def write_atomic(path, data):
@@ -33,7 +40,9 @@ def write_atomic(path, data):
 
     The new content goes to a temporary file in the same directory, gets
     the owner and mode of the original, is flushed to disk and then
-    renamed over the original. On any error the original is untouched.
+    renamed over the original. On any error up to the rename the original
+    is untouched. After the rename only the directory sync is left; if it
+    fails, DirectorySyncError is raised although the new file is in place.
     """
     st = os.stat(path)
     directory = os.path.dirname(os.path.abspath(path))
@@ -54,11 +63,14 @@ def write_atomic(path, data):
         except FileNotFoundError:
             pass
         raise
-    dfd = os.open(directory, os.O_RDONLY)
     try:
-        os.fsync(dfd)
-    finally:
-        os.close(dfd)
+        dfd = os.open(directory, os.O_RDONLY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+    except OSError as e:
+        raise DirectorySyncError(e.errno, e.strerror, directory) from e
 
 
 def effective_roles(data, username, client):
@@ -123,8 +135,16 @@ def main(argv):
             c.pop(old, None)
         c["encoded_password"] = hashes[user]
 
-    write_atomic(dynsec, data)
-    print(f"hash taken over for: {', '.join(users)}")
+    taken_over = f"hash taken over for: {', '.join(users)}"
+    try:
+        write_atomic(dynsec, data)
+    except DirectorySyncError as e:
+        print(f"warning: {dynsec} was replaced ({taken_over}), but syncing "
+              f"its directory failed: {e}", file=sys.stderr)
+        print("the new file is in place and may not survive a crash or power "
+              "loss yet; run sync before relying on it", file=sys.stderr)
+        return EXIT_REPLACED_UNSYNCED
+    print(taken_over)
     return 0
 
 
