@@ -680,11 +680,18 @@ rehearsal on 4.12.2026 with Mosquitto 2.1.4 in IOTstack, automated with
 > `eclipse-mosquitto:2.1.4-alpine`. Docker Hub has no tag `2.1.4` without
 > a suffix.
 
+The steps below show what `scripts/dynsec-bootstrap.sh` does; normally
+the script is used (from the repository root:
+`scripts/dynsec-bootstrap.sh ~/dynsec-bootstrap
+scripts/dynsec-bootstrap-commands.txt`). Run manually, steps 1 to 4 belong in
+one shell session, since step 3 needs the one-time password from step 1.
+
 1.  Initialize. `dynsec init` takes the one-time password as an optional
-    third argument; `scripts/dynsec-bootstrap.sh` generates a random one
-    and never shows it:
+    third argument. Generate a random one and keep it in the shell until
+    step 4; it is never shown or stored:
 
     ``` bash
+    ONE_TIME_PASSWORD=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
     docker run --rm --network none --entrypoint mosquitto_ctrl \
       -v ~/dynsec-bootstrap/data:/mosquitto/data \
       iotstack-mosquitto:latest \
@@ -695,9 +702,9 @@ rehearsal on 4.12.2026 with Mosquitto 2.1.4 in IOTstack, automated with
     The data directory must then belong to UID 1883: the broker drops to
     user `mosquitto` and must be able to read and write the file.
 
-2.  Start a temporary broker with the same image:
-    `docker run --rm --network none`, work directory mounted,
-    custom minimal configuration:
+2.  Start a temporary, named broker with the same image: detached,
+    `--network none`, work directory mounted, custom minimal configuration
+    (`~/dynsec-bootstrap/bootstrap.conf`):
 
     ``` ini
     allow_anonymous false
@@ -706,9 +713,50 @@ rehearsal on 4.12.2026 with Mosquitto 2.1.4 in IOTstack, automated with
     plugin_opt_config_file /mosquitto/data/dynamic-security.json
     ```
 
-3.  In the temporary container, run the following in sequence using
-    `mosquitto_ctrl -h 127.0.0.1 -u dynsec-bootstrap -P … dynsec`
-    (stdin `</dev/null`, otherwise `createClient` prompts for a password):
+    ``` bash
+    docker run -d --rm --name dynsec-bootstrap-broker --network none \
+      --entrypoint mosquitto \
+      -v ~/dynsec-bootstrap/data:/mosquitto/data \
+      -v ~/dynsec-bootstrap/bootstrap.conf:/bootstrap.conf:ro \
+      iotstack-mosquitto:latest -c /bootstrap.conf
+    ```
+
+3.  Wait until the broker answers, then run the commands. `docker run -d`
+    returns before Mosquitto is listening, and a command sent too early
+    fails. Probe with a read-only command and retry (like
+    `scripts/dynsec-bootstrap.sh`: up to 20 attempts, 0.5 s apart):
+
+    ``` bash
+    ready=
+    for i in $(seq 20); do
+      if docker exec dynsec-bootstrap-broker \
+           mosquitto_ctrl -h 127.0.0.1 -u dynsec-bootstrap \
+           -P "$ONE_TIME_PASSWORD" dynsec getDefaultACLAccess </dev/null 2>&1 \
+           | grep -q '^publishClientSend'; then
+        ready=1; break
+      fi
+      sleep 0.5
+    done
+    [ -n "$ready" ] || docker logs dynsec-bootstrap-broker
+    ```
+
+    If the probe never succeeds, the broker did not start or the login
+    failed; read the log and do not continue.
+
+    Run the following commands in sequence in the temporary container with
+    host-side `docker exec`. The broker has no network, so `mosquitto_ctrl`
+    on the host cannot reach it, and `ONE_TIME_PASSWORD` exists only in the
+    host shell, which expands it before `docker exec` enters the container:
+
+    ``` bash
+    docker exec dynsec-bootstrap-broker \
+      mosquitto_ctrl -h 127.0.0.1 -u dynsec-bootstrap \
+      -P "$ONE_TIME_PASSWORD" dynsec COMMAND [ARGUMENT...] </dev/null
+    ```
+
+    Stdin `</dev/null` is required, otherwise `createClient` prompts for a
+    password. The commands (each line is one `COMMAND [ARGUMENT...]`; the
+    script reads them from `scripts/dynsec-bootstrap-commands.txt`):
 
     ``` text
     setDefaultACLAccess publishClientSend deny
@@ -731,6 +779,12 @@ rehearsal on 4.12.2026 with Mosquitto 2.1.4 in IOTstack, automated with
     addRoleACL role_legacy subscribePattern # allow
     createClient legacy-shared-user
     addClientRole legacy-shared-user role_legacy
+    createRole role_healthcheck
+    addRoleACL role_healthcheck publishClientSend iotstack/mosquitto/healthcheck allow
+    addRoleACL role_healthcheck publishClientReceive iotstack/mosquitto/healthcheck allow
+    addRoleACL role_healthcheck subscribeLiteral iotstack/mosquitto/healthcheck allow
+    createClient healthcheck-user
+    addClientRole healthcheck-user role_healthcheck
     addClientRole dynsec-bootstrap role_security_manager
     deleteRole admin
     deleteClient dynsec-bootstrap
@@ -740,19 +794,13 @@ rehearsal on 4.12.2026 with Mosquitto 2.1.4 in IOTstack, automated with
     `role_security_manager` so that it can still run `deleteClient` on itself
     after `deleteRole admin`.
 
-    With IOTstack, the container healthcheck (`HEALTHCHECK_USER`) also
-    needs a client, otherwise the container becomes `unhealthy` after
+    The six lines for `role_healthcheck` and `healthcheck-user` are needed
+    only with IOTstack: the container healthcheck (`HEALTHCHECK_USER`)
+    also needs a client, otherwise the container becomes `unhealthy` after
     activation. It gets its own user and a narrow role instead of
-    `role_legacy`:
-
-    ``` text
-    createRole role_healthcheck
-    addRoleACL role_healthcheck publishClientSend iotstack/mosquitto/healthcheck allow
-    addRoleACL role_healthcheck publishClientReceive iotstack/mosquitto/healthcheck allow
-    addRoleACL role_healthcheck subscribeLiteral iotstack/mosquitto/healthcheck allow
-    createClient healthcheck-user
-    addClientRole healthcheck-user role_healthcheck
-    ```
+    `role_legacy`. Without IOTstack, omit these lines. Like all other
+    objects, they must be created before the bootstrap admin is deleted
+    (same order as in `scripts/dynsec-bootstrap-commands.txt`).
 
     If the broker cannot read the file (wrong owner), DynSec does **not**
     fail but generates a default configuration with generated passwords
@@ -760,7 +808,8 @@ rehearsal on 4.12.2026 with Mosquitto 2.1.4 in IOTstack, automated with
     config” must therefore be checked; `scripts/dynsec-bootstrap.sh`
     aborts in that case.
 
-4.  Stop the temporary broker. The one-time password is then useless.
+4.  Stop the temporary broker (`docker stop dynsec-bootstrap-broker`) and
+    `unset ONE_TIME_PASSWORD`. The one-time password is then useless.
 
 5.  Import the existing user's password hash while no broker
     is running (DynSec reads the file only at startup and overwrites it
@@ -775,11 +824,17 @@ rehearsal on 4.12.2026 with Mosquitto 2.1.4 in IOTstack, automated with
 
     The script (`scripts/import-pwfile.py` in this repository)
     imports only `$7$` hashes, stores them as `encoded_password`, only for
-    clients that have already been created and never for certificate
-    clients, and writes the file in place (ownership and permissions
-    remain unchanged). The `migrate_to_dynsec.py` shipped with Mosquitto 2.1
-    is **not** used: it overwrites `mosquitto.conf`, creates its own roles,
-    and sets `publishClientReceive` to allow.
+    clients that have already been created, never for certificate
+    clients and never for admin identities (`pmss-*`, `dynsec-bootstrap`,
+    clients with `role_security_manager`, directly or through a group),
+    and replaces the file
+    atomically (temporary file in the same directory, then rename;
+    ownership and permissions remain unchanged, and on an error before the
+    rename the original stays intact; if only the final directory sync
+    fails, the file is already replaced and the exit status is 3). The
+    `migrate_to_dynsec.py` shipped with Mosquitto 2.1 is **not** used: it
+    overwrites `mosquitto.conf`, creates its own roles, and sets
+    `publishClientReceive` to allow.
 
 6.  Check the result and copy it into the live data directory:
 
