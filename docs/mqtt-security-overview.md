@@ -752,5 +752,5 @@ Diff, approval and drift report are in TasmoFleet; PMSS stays without state, pro
 - authentik – OAuth2 provider and token exchange: https://docs.goauthentik.io/add-secure-apps/providers/oauth2/
 - RFC 8693 – OAuth 2.0 Token Exchange: https://www.rfc-editor.org/rfc/rfc8693
 - RFC 9457 – Problem Details for HTTP APIs: https://www.rfc-editor.org/rfc/rfc9457
-- mqtt-acl-verify: https://github.com/Noschvie/mqtt-acl-verify (test broker `testbroker-dynsec/`, `import-pwfile.py`, documentation `docs/testbroker-dynsec.md`)
+- mqtt-acl-verify: https://github.com/Noschvie/mqtt-acl-verify (test broker `testbroker-dynsec/`, documentation `docs/testbroker-dynsec.md`); bootstrap scripts incl. `import-pwfile.py` in `scripts/` of the PMSS repository
 - PMSS – detail document `phylax-mqtt-security-service-design` (current version): https://github.com/Noschvie/phylax-mqtt-security-service

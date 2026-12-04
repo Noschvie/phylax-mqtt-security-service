@@ -1,10 +1,10 @@
 # Design: Phylax MQTT Security Service mit Mosquitto Dynamic Security
 
 **Status:** Entwurf zur technischen Review\
-**Version:** 1.1\
-**Datum:** 25. November 2026\
+**Version:** 1.2\
+**Datum:** 4. Dezember 2026\
 **Zielumgebung:** Mosquitto in [IOTstack](https://github.com/SensorsIot/IOTstack) (Docker Compose)\
-**Broker:** Eclipse Mosquitto ab 2.1, getestet mit 2.1.2, Integrationstests und Produktion mit 2.1.4\
+**Broker:** Eclipse Mosquitto ab 2.1, getestet mit 2.1.2, Integrationstests und Produktion mit 2.1.4, Generalprobe der Migration auf einem IOTstack-Testhost (arm64) mit 2.1.4\
 **Identity Provider:** OIDC-Provider mit Token Exchange nach RFC 8693; getestet mit Keycloak 26.8.2 und authentik 2026.8.6, mindestens Keycloak 26.2 bzw. authentik 2026.8.3\
 **Implementierungssprache:** Go\
 **Projektname:** Phylax MQTT Security Service\
@@ -426,25 +426,22 @@ Implementierung festzulegen:
 ``` text
 IOTstack/
 └── volumes/
-    ├── mqtt-server-ca/                # nur ca.crt, :ro in den Security Service
-    │   └── ca.crt
-    ├── mqtt-admin-ca/                 # nur ca.crt, :ro in Mosquitto
-    │   └── ca.crt
-    ├── mqtt-app-ca/                   # nur ca.crt, :ro in Mosquitto
-    │   └── ca.crt
     ├── mosquitto/
     │   ├── config/
     │   ├── data/
     │   │   └── dynamic-security.json
-    │   └── certs/                     # :ro
+    │   └── certs/                     # Eigentümer 1883, :ro unter /etc/mosquitto-certs
+    │       ├── admin-ca.crt           # nur Zertifikat der Admin-CA (8884)
+    │       ├── app-ca.crt             # nur Zertifikat der App-CA (8885, Phase 5)
     │       ├── server.crt             # Server-CA, SAN DNS:mosquitto (8884)
-    │       ├── server.key
+    │       ├── server.key             # 0600
     │       ├── server-ext.crt         # Server-CA, RSA, SAN mqtt.example.org (8883, 8885)
     │       └── server-ext.key
     └── phylax-mqtt-security-service/
-        └── certs/                     # :ro
+        └── certs/                     # Eigentümer 10001 (Container-User), :ro unter /run
+            ├── server-ca.crt          # nur Zertifikat der Server-CA
             ├── pmss-admin.crt         # Admin-CA, CN=pmss-admin
-            └── pmss-admin.key
+            └── pmss-admin.key         # 0600
 
 Außerhalb von IOTstack, offline gesichert:
     internal-ca/
@@ -467,7 +464,22 @@ den Security Service.
 
 Private Schlüssel gehören nicht ins Git-Repository. Dateirechte und
 Container-UID/GID müssen zur tatsächlichen Laufzeitkonfiguration
-passen.
+passen: Mosquitto liest seinen Schlüssel als Benutzer `mosquitto`
+(UID 1883), der Security Service als UID 10001. `scripts/make-pki.sh`
+erzeugt CAs und Zertifikate in dieser Aufteilung (`ca-offline/`,
+`mosquitto/`, `pmss/`, `breakglass/`).
+
+> **Entscheidung – Zertifikats-Mounts außerhalb von `/mosquitto` (IOTstack)**
+> Das IOTstack-Mosquitto-Image führt bei jedem Start einen „self-repair“
+> aus (`set -e`, `chown -R mosquitto:mosquitto /mosquitto`). Ein
+> read-only-Mount unterhalb von `/mosquitto` lässt `chown` scheitern; das
+> Entrypoint-Skript bricht vor dem Start von Mosquitto ab, der Container
+> startet in einer Schleife neu (beobachtet bei der Generalprobe,
+> 4.12.2026). Zertifikate werden deshalb read-only außerhalb von
+> `/mosquitto` eingebunden, unter `/etc/mosquitto-certs`. Ein eigenes
+> Verzeichnis je CA-Zertifikat ist nicht nötig: Ein read-only-Verzeichnis
+> mit den öffentlichen CA-Zertifikaten und den eigenen Server-Schlüsseln
+> des Brokers genügt.
 
 ### 5.4 TLS für Geräte und Anwendungen (Listener 8883 und 8885)
 
@@ -667,24 +679,40 @@ auch Backups.
 > Admins `pmss-admin` und `pmss-breakglass-admin` ohne Passwort mit der
 > Rolle `role_security_manager`.
 
-Ablauf (am 20.11.2026 mit Mosquitto 2.1.2 erfolgreich durchgespielt):
+Ablauf (am 20.11.2026 mit Mosquitto 2.1.2 erfolgreich durchgespielt;
+Generalprobe am 4.12.2026 mit Mosquitto 2.1.4 in IOTstack, automatisiert
+mit `scripts/dynsec-bootstrap.sh` und `scripts/dynsec-bootstrap-commands.txt`):
 
-1.  Initialisieren; `mosquitto_ctrl` fragt ein Einmal-Passwort ab:
+> **Entscheidung – Bootstrap im Arbeitsverzeichnis mit dem Image des Brokers**
+> Der Bootstrap schreibt in ein eigenes Arbeitsverzeichnis, nicht in das
+> Live-Datenverzeichnis; die fertige `dynamic-security.json` wird erst
+> nach der Prüfung übernommen (Schritt 6). Er verwendet das Image, mit dem
+> der Broker läuft, damit die Datei mit demselben Binary geprüft ist: bei
+> IOTstack das lokal gebaute `iotstack-mosquitto:latest` mit
+> `--entrypoint mosquitto_ctrl` bzw. `--entrypoint mosquitto` (umgeht den
+> Self-Repair), sonst `eclipse-mosquitto:2.1.4-alpine`. Docker Hub hat
+> keinen Tag `2.1.4` ohne Suffix.
+
+1.  Initialisieren. `dynsec init` nimmt das Einmal-Passwort als optionales
+    drittes Argument; `scripts/dynsec-bootstrap.sh` erzeugt ein zufälliges
+    und zeigt es nie an:
 
     ``` bash
-    docker run --rm -it --network none \
-      -v ~/IOTstack/volumes/mosquitto/data:/mosquitto/data \
-      eclipse-mosquitto:2.1.4 \
-      mosquitto_ctrl dynsec init /mosquitto/data/dynamic-security.json \
-      dynsec-bootstrap
+    docker run --rm --network none --entrypoint mosquitto_ctrl \
+      -v ~/dynsec-bootstrap/data:/mosquitto/data \
+      iotstack-mosquitto:latest \
+      dynsec init /mosquitto/data/dynamic-security.json \
+      dynsec-bootstrap "$ONE_TIME_PASSWORD"
     ```
 
+    Das Datenverzeichnis muss danach UID 1883 gehören: Der Broker wechselt
+    auf den Benutzer `mosquitto` und muss die Datei lesen und schreiben.
+
 2.  Temporären Broker mit demselben Image starten:
-    `docker run --rm --network none`, Datenverzeichnis eingebunden,
+    `docker run --rm --network none`, Arbeitsverzeichnis eingebunden,
     eigene Minimal-Konfiguration:
 
     ``` ini
-    per_listener_settings false
     allow_anonymous false
     listener 1883 127.0.0.1
     plugin /usr/lib/mosquitto_dynamic_security.so
@@ -726,6 +754,26 @@ Ablauf (am 20.11.2026 mit Mosquitto 2.1.2 erfolgreich durchgespielt):
     `role_security_manager`, damit er nach `deleteRole admin` noch
     `deleteClient` auf sich selbst ausführen kann.
 
+    Bei IOTstack braucht auch der Container-Healthcheck
+    (`HEALTHCHECK_USER`) einen Client, sonst wird der Container nach der
+    Aktivierung `unhealthy`. Er erhält einen eigenen Benutzer und eine
+    schmale Rolle statt `role_legacy`:
+
+    ``` text
+    createRole role_healthcheck
+    addRoleACL role_healthcheck publishClientSend iotstack/mosquitto/healthcheck allow
+    addRoleACL role_healthcheck publishClientReceive iotstack/mosquitto/healthcheck allow
+    addRoleACL role_healthcheck subscribeLiteral iotstack/mosquitto/healthcheck allow
+    createClient healthcheck-user
+    addClientRole healthcheck-user role_healthcheck
+    ```
+
+    Kann der Broker die Datei nicht lesen (falscher Eigentümer), bricht
+    DynSec **nicht** ab, sondern erzeugt eine Standardkonfiguration mit
+    generierten Passwörtern (`dynamic-security.json.pw`). Die Logzeile
+    „generating a default config“ ist deshalb zu prüfen;
+    `scripts/dynsec-bootstrap.sh` bricht in diesem Fall ab.
+
 4.  Temporären Broker beenden. Das Einmal-Passwort ist damit wertlos.
 
 5.  Passwort-Hash des Bestandsbenutzers übernehmen, solange kein Broker
@@ -733,23 +781,32 @@ Ablauf (am 20.11.2026 mit Mosquitto 2.1.2 erfolgreich durchgespielt):
     bei jeder Änderung):
 
     ``` bash
-    sudo python3 import-pwfile.py \
+    sudo python3 scripts/import-pwfile.py \
       ~/IOTstack/volumes/mosquitto/pwfile/pwfile \
-      ~/IOTstack/volumes/mosquitto/data/dynamic-security.json \
-      legacy-shared-user
+      ~/dynsec-bootstrap/data/dynamic-security.json \
+      legacy-shared-user healthcheck-user
     ```
 
-    Das Skript (`mqtt-acl-verify/testbroker-dynsec/import-pwfile.py`)
-    übernimmt nur `$7$`-Hashes, nur für bereits angelegte Clients, und
-    schreibt die Datei an Ort und Stelle (Eigentümer und Rechte
-    bleiben). Das mit Mosquitto 2.1 ausgelieferte
+    Das Skript (`scripts/import-pwfile.py` in diesem Repository)
+    übernimmt nur `$7$`-Hashes als `encoded_password`, nur für bereits
+    angelegte Clients und nie für Zertifikats-Clients, und schreibt die
+    Datei an Ort und Stelle (Eigentümer und Rechte bleiben). Das mit Mosquitto 2.1 ausgelieferte
     `migrate_to_dynsec.py` wird **nicht** verwendet: Es überschreibt
     `mosquitto.conf`, legt eigene Rollen an und setzt
     `publishClientReceive` auf allow.
 
+6.  Ergebnis prüfen und in das Live-Datenverzeichnis übernehmen:
+
+    ``` bash
+    sudo install -o 1883 -g 1883 -m 0600 \
+      ~/dynsec-bootstrap/data/dynamic-security.json \
+      ~/IOTstack/volumes/mosquitto/data/
+    ```
+
 Ergebnis: `dynamic-security.json` enthält `pmss-admin` und
 `pmss-breakglass-admin` ohne Passwort, `legacy-shared-user` mit dem
-bisherigen Passwort-Hash und der Rolle `role_legacy`, die Rollen
+bisherigen Passwort-Hash und der Rolle `role_legacy`, bei IOTstack den
+Healthcheck-Benutzer mit `role_healthcheck`, die Rollen
 `role_security_manager` und `role_legacy` und Default-Deny.
 Der produktive Broker startet direkt mit dieser Datei. Es gibt zu
 keinem Zeitpunkt einen Admin mit Passwort, der über ein Netzwerk
@@ -763,10 +820,10 @@ erreichbar ist.
 Konfiguration des produktiven Brokers (entspricht dem am 20.11.2026
 getesteten Test-Broker `mqtt-acl-verify/testbroker-dynsec`; dort
 entsprechen 8886 dem Port 8884, 8883 dem Port 8883 und 8887 dem Port
-8885):
+8885; Listener 1883 und 8884 zusätzlich am 4.12.2026 in IOTstack
+getestet):
 
 ``` ini
-per_listener_settings false
 allow_anonymous false
 
 plugin /usr/lib/mosquitto_dynamic_security.so
@@ -777,37 +834,39 @@ listener 1883
 
 # Interner Admin-Zugang: nur Zertifikat der Admin-CA, Benutzername = CN
 listener 8884
-cafile   /mosquitto/admin-ca/ca.crt
-certfile /mosquitto/certs/server.crt
-keyfile  /mosquitto/certs/server.key
+cafile   /etc/mosquitto-certs/admin-ca.crt
+certfile /etc/mosquitto-certs/server.crt
+keyfile  /etc/mosquitto-certs/server.key
 require_certificate true
 use_identity_as_username true
 
 # Ab Phase 5: TLS mit Passwort
 listener 8883
-certfile /mosquitto/certs/server-ext.crt
-keyfile  /mosquitto/certs/server-ext.key
+certfile /etc/mosquitto-certs/server-ext.crt
+keyfile  /etc/mosquitto-certs/server-ext.key
 tls_version tlsv1.2
 
 # Ab Phase 5: Anwendungen nur per Zertifikat der App-CA,
 # Benutzername = Subject, z. B. "CN=homeassistant,O=mqtt-apps"
 listener 8885
-cafile   /mosquitto/app-ca/ca.crt
-certfile /mosquitto/certs/server-ext.crt
-keyfile  /mosquitto/certs/server-ext.key
+cafile   /etc/mosquitto-certs/app-ca.crt
+certfile /etc/mosquitto-certs/server-ext.crt
+keyfile  /etc/mosquitto-certs/server-ext.key
 require_certificate true
 use_subject_as_username true
 tls_version tlsv1.2
 ```
 
 > **Entscheidung**
-> Plugin-Konfiguration wie getestet: `per_listener_settings false`,
-> `plugin` global. `plugin_load`/`plugin_use` wird erst verwendet, wenn
-> es mit Mosquitto 2.1.2 gleichwertig getestet ist.
+> Plugin-Konfiguration wie getestet: `plugin` global, mit
+> `per_listener_settings false`. Mosquitto 2.1.4 meldet
+> `per_listener_settings` als veraltet (entfällt in 3.0); da `false` der
+> Standardwert ist, entfällt die Zeile. `plugin_load`/`plugin_use` wird
+> erst verwendet, wenn es gleichwertig getestet ist.
 
 `require_certificate`, `use_identity_as_username`,
-`use_subject_as_username` und `tls_version` wirken trotz
-`per_listener_settings false` pro Listener. Alle Listener verwenden
+`use_subject_as_username` und `tls_version` wirken pro Listener; Plugin
+und `allow_anonymous` gelten global. Alle Listener verwenden
 dieselbe DynSec-Konfiguration.
 
 `cafile` am Listener 8884 ist die **Admin-CA**, nicht die Server-CA. Das
@@ -815,7 +874,12 @@ Server-Zertifikat stammt von der Server-CA. Diese Kombination ist
 getestet.
 
 Die endgültige Konfiguration wird vor dem Neustart mit
-`mosquitto --test-config` geprüft.
+`mosquitto --test-config` geprüft. Die Prüfung darf nicht mit dem
+Live-Datenverzeichnis laufen: Der Prüflauf speichert beim Beenden seine
+leere In-Memory-Datenbank nach `mosquitto.db` (Retained Messages). Nach
+einer Änderung der `mosquitto.conf` wird der Broker mit
+`docker compose restart mosquitto` neu gestartet; `docker compose up -d`
+startet nur bei geänderter Compose-Konfiguration neu.
 
 `allow_anonymous false` bleibt aktiv. Es verhindert **nicht**, dass sich
 ein Zertifikat der Admin-CA mit unbekanntem CN verbindet (der
@@ -1773,8 +1837,8 @@ Dauer des Einsatzes eingebunden:
 docker run --rm --network <mqtt-internal> \
   -v ~/internal-ca/breakglass:/bg:ro \
   -v ~/internal-ca/server-ca/ca.crt:/ca.crt:ro \
-  eclipse-mosquitto:2.1.4 \
-  mosquitto_ctrl -h mosquitto -p 8884 --cafile /ca.crt \
+  --entrypoint mosquitto_ctrl iotstack-mosquitto:latest \
+  -h mosquitto -p 8884 --cafile /ca.crt \
     --cert /bg/pmss-breakglass-admin.crt --key /bg/pmss-breakglass-admin.key \
     dynsec listClients
 ```
@@ -1853,7 +1917,7 @@ FROM debian:trixie-slim
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates tzdata \
  && rm -rf /var/lib/apt/lists/* \
- && groupadd -g 10001 msm && useradd -u 10001 -g msm -M -s /usr/sbin/nologin msm
+ && groupadd -g 10001 pmss && useradd -u 10001 -g pmss -M -s /usr/sbin/nologin pmss
 COPY --from=build /out/phylax-mqtt-security-service /usr/local/bin/
 USER 10001:10001
 ENTRYPOINT ["/usr/local/bin/phylax-mqtt-security-service"]
@@ -1870,17 +1934,25 @@ services:
     environment:
       - TZ=<zeitzone>
     volumes:
-      - ./volumes/mqtt-server-ca/ca.crt:/run/mqtt-server-ca/ca.crt:ro
-      - ./volumes/phylax-mqtt-security-service/certs:/run/secrets/mqtt-client:ro
+      - ./volumes/phylax-mqtt-security-service/certs/server-ca.crt:/run/mqtt-server-ca/ca.crt:ro
+      - ./volumes/phylax-mqtt-security-service/certs/pmss-admin.crt:/run/secrets/mqtt-client/pmss-admin.crt:ro
+      - ./volumes/phylax-mqtt-security-service/certs/pmss-admin.key:/run/secrets/mqtt-client/pmss-admin.key:ro
     networks:
       - mqtt-internal
       - api-internal
 
   mosquitto:
     volumes:
-      - ./volumes/mqtt-admin-ca/ca.crt:/mosquitto/admin-ca/ca.crt:ro
-      - ./volumes/mosquitto/certs:/mosquitto/certs:ro
+      # außerhalb von /mosquitto: IOTstack-Self-Repair (Abschnitt 5.3)
+      - ./volumes/mosquitto/certs:/etc/mosquitto-certs:ro
 ```
+
+Bei IOTstack gehören diese Ergänzungen in `docker-compose.override.yml`;
+das IOTstack-Menü erzeugt `docker-compose.yml` neu. Dort wird auch das
+Basis-Image des IOTstack-Mosquitto-Builds gepinnt
+(`build.args: MOSQUITTO_BASE=eclipse-mosquitto:2.1.4-alpine`): Das
+voreingestellte `eclipse-mosquitto:latest` kann beim nächsten Rebuild
+unbemerkt die Version wechseln.
 
 Das Root-Dateisystem kann mit `read_only: true` schreibgeschützt
 betrieben werden, da der Dienst keinen lokalen Zustand schreibt.
@@ -2195,6 +2267,31 @@ Control-API (`correlationData`, `getClient`) prüft
 Reconnect und offenen Anfragen `probes/autopaho-reconnect/`
 (Abschnitt 7.2).
 
+**Generalprobe der Migration (4.12.2026).** Die Phasen 1 bis 4 und der
+Security Service wurden auf einem IOTstack-Testhost (arm64, Mosquitto
+2.1.4 aus dem IOTstack-Image) mit den Skripten in `scripts/`
+durchgespielt:
+
+-   [x] Listener 8884: Handshake mit `pmss-admin` ✅; ohne Zertifikat und
+    mit Zertifikat der Server-CA abgelehnt ✅.
+-   [x] Offline-Bootstrap (29 Befehle inkl. Healthcheck-Rolle),
+    Hash-Import für den gemeinsamen Benutzer und den Healthcheck-Benutzer,
+    Aktivierung; Bestandsclients und Container-Healthcheck laufen weiter ✅.
+-   [x] `mqtt-acl-verify` gegen den aktivierten Broker: 24 Fälle
+    (Anmeldungen an 1883 und 8884, `role_legacy`, `role_healthcheck`,
+    Admins ohne Nutz-Topics) ✅ 24/24.
+-   [x] Security Service `v0.1.0` (Release-Image) gegen 2.1.4 mit Tokens
+    aus dem Keycloak-Test-Realm: Lebenszyklus von Rolle und Client
+    (anlegen, Ändern mit `If-Match`, sperren, entsperren, löschen) ✅;
+    Änderungen überstehen einen Broker-Neustart, der Dienst verbindet sich
+    selbst neu ✅.
+
+`$CONTROL` ist mit `mqtt-acl-verify` nicht prüfbar: Mosquitto übergibt
+Nachrichten auf `$CONTROL/dynamic-security/…` an das Plugin und stellt
+sie keinem Abonnenten zu; der Beobachter kann Allow und Deny daher nicht
+unterscheiden. Hinweis gibt nur der PUBACK-Reason-Code („Not authorized“
+für `role_legacy`). `$SYS` wird manuell geprüft (Abonnement verweigert).
+
 ## 8. Sicherheitsanforderungen
 
 | ID | Anforderung |
@@ -2273,16 +2370,24 @@ Die Umstellung erfolgt kontrolliert und mit Rückfallmöglichkeit.
 -   [ ] Anwendungen ermitteln, die `$SYS/#` abonnieren (z. B. Monitoring,
     MQTT-Viewer); sie verlieren diesen Zugriff mit `role_legacy`.
 -   [ ] Rückfallweg festhalten: gesicherte `mosquitto.conf`
-    zurückspielen und neu starten; `pwfile` bleibt unverändert.
+    zurückspielen und neu starten; `pwfile` bleibt unverändert. Ist der
+    Broker-Host eine VM, unmittelbar vor der Umstellung einen Snapshot
+    erstellen (Abschnitt 10).
+-   [ ] Mosquitto-Version pinnen (bei IOTstack: `MOSQUITTO_BASE` in
+    `docker-compose.override.yml`, Abschnitt 7.7).
+-   [ ] Bei IOTstack: Container-Healthcheck auf einen eigenen Benutzer
+    umstellen (`HEALTHCHECK_USER`, Eintrag in `pwfile`), solange
+    `password_file` noch aktiv ist; Container `healthy`.
 
 ### Phase 1 – Interne CAs und Listener 8884
 
--   [ ] Server-CA und Admin-CA erstellen; CA-Schlüssel offline sichern.
+-   [ ] Server-CA und Admin-CA erstellen (`scripts/make-pki.sh`);
+    CA-Schlüssel verschlüsselt offline sichern und vom Host löschen.
 -   [ ] Server-Zertifikat (Server-CA, SAN `mosquitto`) ausstellen.
 -   [ ] Admin-Zertifikate `pmss-admin` und `pmss-breakglass-admin`
     (Admin-CA) ausstellen; `pmss-breakglass-admin` offline ablegen.
 -   [ ] Admin-CA-Zertifikat separat und read-only in Mosquitto
-    einbinden.
+    einbinden, außerhalb von `/mosquitto` (Abschnitt 5.3).
 -   [ ] Listener 8884 mit `require_certificate true` und
     `use_identity_as_username true` konfigurieren (Abschnitt 6.3).
 -   [ ] Port 8884 nicht veröffentlichen.
@@ -2294,7 +2399,8 @@ Die Umstellung erfolgt kontrolliert und mit Rückfallmöglichkeit.
 
 ### Phase 2 – DynSec vorbereiten
 
--   [ ] Bootstrap offline nach Abschnitt 6.2 durchführen:
+-   [ ] Bootstrap offline nach Abschnitt 6.2 durchführen
+    (`scripts/dynsec-bootstrap.sh`, Arbeitsverzeichnis, Image des Brokers):
     `dynamic-security.json` initialisieren, Default-Deny setzen,
     `role_security_manager` anlegen, `pmss-admin` und
     `pmss-breakglass-admin` ohne Passwort anlegen.
@@ -2318,7 +2424,9 @@ Die Umstellung erfolgt kontrolliert und mit Rückfallmöglichkeit.
 -   [ ] `allow_anonymous false` beibehalten.
 -   [ ] Mosquitto-Konfiguration vor dem Neustart validieren.
 -   [ ] Logging-Treiber `syslog` für Mosquitto ergänzen (Abschnitt 6.6).
--   [ ] Geplanten Neustart durchführen (`docker compose up -d`).
+-   [ ] Geplanten Neustart durchführen (`docker compose restart mosquitto`;
+    `up -d` nur bei geänderter Compose-Konfiguration). Im Log prüfen:
+    „Plugin dynamic-security loaded“, kein „generating a default config“.
 
 Ein Broker-Neustart ist für die erstmalige Plugin-Aktivierung und
 Listener-/TLS-Konfigurationsänderungen erforderlich. Für spätere
@@ -2341,6 +2449,9 @@ erforderlich.
 -   [ ] Admin-Benutzernamen an 1883 werden abgelehnt.
 -   [ ] Prüfen, dass Änderungen in `dynamic-security.json` persistiert
     werden und einen Broker-Neustart überstehen.
+-   [ ] `mqtt-acl-verify` gegen den aktivierten Broker (Anmeldungen an
+    1883 und 8884, `role_legacy`, Healthcheck-Rolle, Admins ohne
+    Nutz-Topics; Abschnitt 7.9).
 
 ### Beobachtung – Topic-Inventar (eine Woche, nach Phase 4)
 
@@ -2486,7 +2597,11 @@ zugänglich sein.
 **Rückfallweg der ersten Migration:** Bis zum Aufräumen nach Phase 7
 bleibt `pwfile` unverändert liegen. Zurück zum Zustand vor DynSec führt
 das Zurückspielen der gesicherten `mosquitto.conf` mit anschließendem
-Neustart; Geräte müssen nicht angepasst werden.
+Neustart (`docker compose restart mosquitto`); Geräte müssen nicht
+angepasst werden. Ist der Broker-Host eine VM, ist ein unmittelbar vor
+der Umstellung erstellter Snapshot der einfachste vollständige Rückfallweg
+(Konfiguration, DynSec-Datei, Zertifikate, Security Service); Änderungen
+seit dem Snapshot, z. B. Retained Messages, gehen dabei verloren.
 
 Nach einer Wiederherstellung muss geprüft werden:
 
@@ -2506,7 +2621,10 @@ Nach einer Wiederherstellung muss geprüft werden:
 | Bestandskompatibilität | `role_legacy` bildet den bisherigen Zugriff auf Nutz-Topics ab, aber ohne `$SYS/#`. Anwendungen, die `$SYS` abonnieren, verlieren diesen Zugriff (Prüfung in Phase 0 und 4). |
 | Debug-Logs | Umfangreich und mit Client-IDs, Benutzernamen und IP-Adressen; Begrenzung auf eine Woche, geschützte Ablage, Löschen nach Phase 7. |
 | Syslog-Format | Das Inventar setzt voraus, dass der phylax-syslog-service eine Meldung pro Zeile schreibt. |
-| Listener-Konfiguration | Getestet mit `plugin` (global) und `per_listener_settings false`. `plugin_load`/`plugin_use` ist nicht getestet und wird bis dahin nicht verwendet. |
+| Listener-Konfiguration | Getestet mit `plugin` (global) und `per_listener_settings false` (Standardwert, Zeile ab 2.1.4 entfallen). `plugin_load`/`plugin_use` ist nicht getestet und wird bis dahin nicht verwendet. |
+| IOTstack-Self-Repair | Das IOTstack-Mosquitto-Image ändert bei jedem Start den Eigentümer von allem unter `/mosquitto`; ein read-only-Mount dort hält den Broker an (Neustartschleife). Zertifikate werden außerhalb von `/mosquitto` eingebunden (Abschnitt 5.3). |
+| Nicht gepinntes Broker-Image | Mit `MOSQUITTO_BASE=eclipse-mosquitto:latest` kann ein Rebuild unbemerkt auf eine neue Mosquitto-Version wechseln (z. B. 3.0 ohne `per_listener_settings`). Version pinnen (Abschnitt 7.7). |
+| Nicht lesbare DynSec-Datei | Kann der Broker `dynamic-security.json` nicht lesen, erzeugt DynSec statt eines Fehlers eine Standardkonfiguration mit generierten Passwörtern. Eigentümer UID 1883; Startlog prüfen (Abschnitt 6.2). |
 | DynSec-Admin-Rechte | Der Service benötigt Control-API-Rechte, aber keine Rechte auf normale MQTT-Topics. Die Rolle `admin` aus `dynsec init` liest `#` und wird deshalb durch `role_security_manager` ersetzt und gelöscht. |
 | Admin-CA | Wer den Schlüssel der Admin-CA besitzt, kann Admin-Zertifikate ausstellen. Schlüssel offline, nur zwei Admin-Zertifikate, Sperren über `deleteClient`. |
 | Sperren von Admins | `disableClient` sperrt keine Zertifikatsanmeldung; der Client behält seine Rechte. Sperren nur mit `deleteClient` bzw. Entziehen der Rollen (SEC-20). |
@@ -2581,9 +2699,10 @@ verwendet. Die Begründungen stehen in den jeweiligen Abschnitten.
 > - ✅ E-2: Server-CA und Admin-CA; Listener 8884 vertraut nur der Admin-CA; mTLS verpflichtend
 > - ✅ E-3: Zwei Admin-Identitäten `pmss-admin` und `pmss-breakglass-admin`, Rolle `role_security_manager`
 > - ✅ E-4: Bootstrap-Admin aus `dynsec init` und Rolle `admin` werden gelöscht
-> - ✅ E-5: Bootstrap offline in einem Container ohne Netzwerk
+> - ✅ E-5: Bootstrap offline in einem Container ohne Netzwerk, im Arbeitsverzeichnis, mit dem Image des Brokers
 > - ✅ E-6: Listener 8884 vor der DynSec-Aktivierung
-> - ✅ E-7: Plugin-Konfiguration wie getestet (`plugin` global, `per_listener_settings false`)
+> - ✅ E-7: Plugin-Konfiguration wie getestet (`plugin` global, `per_listener_settings false` als Standardwert ohne die veraltete Zeile)
+> - ✅ E-8: Zertifikats-Mounts außerhalb von `/mosquitto` (IOTstack-Self-Repair), read-only unter `/etc/mosquitto-certs`
 > - ✅ Sperren mit `deleteClient`; ❌ `disableClient` ist kein Sperrmittel für Zertifikats-Clients
 
 > **Listener und TLS** (Abschnitte 4.1, 5.4)
@@ -2635,9 +2754,9 @@ verwendet. Die Begründungen stehen in den jeweiligen Abschnitten.
 
 ### Offene Punkte
 
--   [ ] Bootstrap mit dem produktiven Image `eclipse-mosquitto:2.1.4`
-    und `--network none` durchspielen (bisher mit Mosquitto 2.1.2 aus
-    dem Quellcode und einem Listener nur auf `127.0.0.1`).
+-   [x] Bootstrap mit dem Image des Brokers und `--network none`
+    durchspielen: ✅ Generalprobe am 4.12.2026 mit dem IOTstack-Image
+    (Mosquitto 2.1.4, arm64), Abschnitt 7.9.
 -   [ ] Produktiv: Schlüsselabruf über das interne Netz
     (`PMSS_OIDC_JWKS_URL`) oder über die öffentliche URL; dafür das
     gemeinsame Netz mit dem Provider festlegen (Abschnitte 4.2, 7.5).
@@ -2762,7 +2881,7 @@ Der Phylax MQTT Security Service (Go) gilt als abgenommen, wenn zusätzlich:
 -   [mqtt-acl-verify – Test-Broker
     `testbroker-dynsec/`](https://github.com/Noschvie/mqtt-acl-verify)
     (`cases-mtls.yaml`, Fälle `p-*`, `t-*`, `app-*`; `cases-dynsec.yaml`,
-    Fälle `legacy-*`; `import-pwfile.py`; Control-API
+    Fälle `legacy-*`; Control-API
     `tests/test_dynsec_control.py`; `autopaho`-Probe
     `probes/autopaho-reconnect/`; Doku `docs/testbroker-dynsec.md`)
 -   [phylax-mqtt-security-service – Keycloak-Integrationstest

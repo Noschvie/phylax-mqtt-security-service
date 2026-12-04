@@ -53,6 +53,7 @@ The documents are written in German. References such as "design 7.9" or "specifi
 | `internal/problem/` | Error responses (`problem+json`, codes in [docs/errors.md](docs/errors.md)) |
 | `internal/testbroker/` | Helpers for the integration tests |
 | `test/` | Integration tests and probes (separate Go modules) |
+| `scripts/` | Broker setup for the first migration: internal PKI, offline DynSec bootstrap, password hash import ([scripts/README.md](scripts/README.md)) |
 
 ## Build and run
 

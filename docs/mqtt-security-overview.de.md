@@ -752,5 +752,5 @@ Diff, Freigabe und Drift-Report liegen in TasmoFleet; PMSS bleibt ohne Zustand, 
 - authentik – OAuth2-Provider und Token Exchange: https://docs.goauthentik.io/add-secure-apps/providers/oauth2/
 - RFC 8693 – OAuth 2.0 Token Exchange: https://www.rfc-editor.org/rfc/rfc8693
 - RFC 9457 – Problem Details for HTTP APIs: https://www.rfc-editor.org/rfc/rfc9457
-- mqtt-acl-verify: https://github.com/Noschvie/mqtt-acl-verify (Test-Broker `testbroker-dynsec/`, `import-pwfile.py`, Doku `docs/testbroker-dynsec.md`)
+- mqtt-acl-verify: https://github.com/Noschvie/mqtt-acl-verify (Test-Broker `testbroker-dynsec/`, Doku `docs/testbroker-dynsec.md`); Bootstrap-Skripte inkl. `import-pwfile.py` in `scripts/` des PMSS-Repositorys
 - PMSS – Detaildokument `phylax-mqtt-security-service-design` (aktuelle Fassung): https://github.com/Noschvie/phylax-mqtt-security-service
