@@ -10,8 +10,9 @@ PMSS design 6.2, step 5. Rules:
   - only clients that already exist in DYNSEC_JSON (created during bootstrap)
   - never for certificate clients (user names containing "=" or ",")
   - never for admin identities: reserved names (pmss-*, dynsec-bootstrap)
-    and clients with role_security_manager authenticate by certificate
-    only; a password would make them usable on the password listeners
+    and clients with role_security_manager, assigned directly or through a
+    group, authenticate by certificate only; a password would make them
+    usable on the password listeners
   - the file is replaced atomically (temporary file in the same directory,
     then rename); owner and mode of the original are kept
 Run it only while no broker uses DYNSEC_JSON: DynSec reads the file at
@@ -60,6 +61,21 @@ def write_atomic(path, data):
         os.close(dfd)
 
 
+def effective_roles(data, username, client):
+    """Roles of a client: its own plus those of every group it belongs to.
+
+    Membership is read from the groups' "clients" lists and from the
+    client's own "groups" list, so either form of the file is covered.
+    """
+    roles = {r.get("rolename") for r in client.get("roles", [])}
+    joined = {g.get("groupname") for g in client.get("groups", [])}
+    for group in data.get("groups", []):
+        members = {m.get("username") for m in group.get("clients", [])}
+        if group.get("groupname") in joined or username in members:
+            roles |= {r.get("rolename") for r in group.get("roles", [])}
+    return roles
+
+
 def main(argv):
     if len(argv) < 4:
         print(__doc__.strip(), file=sys.stderr)
@@ -82,13 +98,13 @@ def main(argv):
 
     errors = []
     for user in users:
-        roles = {r.get("rolename") for r in clients.get(user, {}).get("roles", [])}
+        roles = effective_roles(data, user, clients.get(user, {}))
         if "=" in user or "," in user:
             errors.append(f"{user}: certificate client, never gets a password")
         elif user.startswith(RESERVED_PREFIX) or user in RESERVED_NAMES:
             errors.append(f"{user}: reserved admin identity, never gets a password")
         elif ADMIN_ROLE in roles:
-            errors.append(f"{user}: has {ADMIN_ROLE}, admins never get a password")
+            errors.append(f"{user}: has {ADMIN_ROLE} (directly or via a group), admins never get a password")
         elif user not in hashes:
             errors.append(f"{user}: not in {pwfile}")
         elif not hashes[user].startswith("$7$"):

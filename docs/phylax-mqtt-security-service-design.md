@@ -803,7 +803,8 @@ one shell session, since step 3 needs the one-time password from step 1.
     imports only `$7$` hashes, stores them as `encoded_password`, only for
     clients that have already been created, never for certificate
     clients and never for admin identities (`pmss-*`, `dynsec-bootstrap`,
-    clients with `role_security_manager`), and replaces the file
+    clients with `role_security_manager`, directly or through a group),
+    and replaces the file
     atomically (temporary file in the same directory, then rename;
     ownership and permissions remain unchanged, and on an error the
     original stays intact). The `migrate_to_dynsec.py` shipped with
