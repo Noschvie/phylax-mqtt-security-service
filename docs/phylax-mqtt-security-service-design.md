@@ -721,7 +721,29 @@ one shell session, since step 3 needs the one-time password from step 1.
       iotstack-mosquitto:latest -c /bootstrap.conf
     ```
 
-3.  Run the following commands in sequence in the temporary container with
+3.  Wait until the broker answers, then run the commands. `docker run -d`
+    returns before Mosquitto is listening, and a command sent too early
+    fails. Probe with a read-only command and retry (like
+    `scripts/dynsec-bootstrap.sh`: up to 20 attempts, 0.5 s apart):
+
+    ``` bash
+    ready=
+    for i in $(seq 20); do
+      if docker exec dynsec-bootstrap-broker \
+           mosquitto_ctrl -h 127.0.0.1 -u dynsec-bootstrap \
+           -P "$ONE_TIME_PASSWORD" dynsec getDefaultACLAccess </dev/null 2>&1 \
+           | grep -q '^publishClientSend'; then
+        ready=1; break
+      fi
+      sleep 0.5
+    done
+    [ -n "$ready" ] || docker logs dynsec-bootstrap-broker
+    ```
+
+    If the probe never succeeds, the broker did not start or the login
+    failed; read the log and do not continue.
+
+    Run the following commands in sequence in the temporary container with
     host-side `docker exec`. The broker has no network, so `mosquitto_ctrl`
     on the host cannot reach it, and `ONE_TIME_PASSWORD` exists only in the
     host shell, which expands it before `docker exec` enters the container:
