@@ -82,7 +82,10 @@ cp "$OUT/ca-offline/server-ca.crt" "$WORK/pmss-breakglass-admin.crt" \
 	"$WORK/pmss-breakglass-admin.key" "$OUT/breakglass/"
 chmod 0644 "$OUT"/*/*.crt
 chmod 0600 "$OUT"/*/*.key
-chmod 0755 "$OUT/mosquitto" "$OUT/pmss"
+# OUTDIR and the deployment directories must be traversable, otherwise
+# mosquitto/ and pmss/ are unreachable for other users despite 0755.
+# ca-offline/ and breakglass/ stay 0700 (keys for offline storage only).
+chmod 0755 "$OUT" "$OUT/mosquitto" "$OUT/pmss"
 
 cat <<EOF
 PKI created in $OUT
