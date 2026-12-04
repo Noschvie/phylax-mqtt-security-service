@@ -701,9 +701,9 @@ one shell session, since step 3 needs the one-time password from step 1.
     The data directory must then belong to UID 1883: the broker drops to
     user `mosquitto` and must be able to read and write the file.
 
-2.  Start a temporary broker with the same image:
-    `docker run --rm --network none`, work directory mounted,
-    custom minimal configuration:
+2.  Start a temporary, named broker with the same image: detached,
+    `--network none`, work directory mounted, custom minimal configuration
+    (`~/dynsec-bootstrap/bootstrap.conf`):
 
     ``` ini
     allow_anonymous false
@@ -712,9 +712,28 @@ one shell session, since step 3 needs the one-time password from step 1.
     plugin_opt_config_file /mosquitto/data/dynamic-security.json
     ```
 
-3.  In the temporary container, run the following in sequence using
-    `mosquitto_ctrl -h 127.0.0.1 -u dynsec-bootstrap -P "$ONE_TIME_PASSWORD" dynsec`
-    (stdin `</dev/null`, otherwise `createClient` prompts for a password):
+    ``` bash
+    docker run -d --rm --name dynsec-bootstrap-broker --network none \
+      --entrypoint mosquitto \
+      -v ~/dynsec-bootstrap/data:/mosquitto/data \
+      -v ~/dynsec-bootstrap/bootstrap.conf:/bootstrap.conf:ro \
+      iotstack-mosquitto:latest -c /bootstrap.conf
+    ```
+
+3.  Run the following commands in sequence in the temporary container with
+    host-side `docker exec`. The broker has no network, so `mosquitto_ctrl`
+    on the host cannot reach it, and `ONE_TIME_PASSWORD` exists only in the
+    host shell, which expands it before `docker exec` enters the container:
+
+    ``` bash
+    docker exec dynsec-bootstrap-broker \
+      mosquitto_ctrl -h 127.0.0.1 -u dynsec-bootstrap \
+      -P "$ONE_TIME_PASSWORD" dynsec COMMAND [ARGUMENT...] </dev/null
+    ```
+
+    Stdin `</dev/null` is required, otherwise `createClient` prompts for a
+    password. The commands (each line is one `COMMAND [ARGUMENT...]`; the
+    script reads them from `scripts/dynsec-bootstrap-commands.txt`):
 
     ``` text
     setDefaultACLAccess publishClientSend deny
@@ -766,8 +785,8 @@ one shell session, since step 3 needs the one-time password from step 1.
     config” must therefore be checked; `scripts/dynsec-bootstrap.sh`
     aborts in that case.
 
-4.  Stop the temporary broker and `unset ONE_TIME_PASSWORD`. The
-    one-time password is then useless.
+4.  Stop the temporary broker (`docker stop dynsec-bootstrap-broker`) and
+    `unset ONE_TIME_PASSWORD`. The one-time password is then useless.
 
 5.  Import the existing user's password hash while no broker
     is running (DynSec reads the file only at startup and overwrites it
