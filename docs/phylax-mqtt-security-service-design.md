@@ -681,8 +681,9 @@ rehearsal on 4.12.2026 with Mosquitto 2.1.4 in IOTstack, automated with
 > a suffix.
 
 The steps below show what `scripts/dynsec-bootstrap.sh` does; normally
-the script is used (`dynsec-bootstrap.sh ~/dynsec-bootstrap
-dynsec-bootstrap-commands.txt`). Run manually, steps 1 to 4 belong in
+the script is used (from the repository root:
+`scripts/dynsec-bootstrap.sh ~/dynsec-bootstrap
+scripts/dynsec-bootstrap-commands.txt`). Run manually, steps 1 to 4 belong in
 one shell session, since step 3 needs the one-time password from step 1.
 
 1.  Initialize. `dynsec init` takes the one-time password as an optional
