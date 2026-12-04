@@ -35,7 +35,9 @@ reconnect of `autopaho`, the placeholders `%u`/`%c` in DynSec ACLs and the impor
 | [`phylax-mqtt-security-service-design`](docs/phylax-mqtt-security-service-design.md) | Design of PMSS: Mosquitto Dynamic Security, broker connection, token check, audit, tests |
 | [`pmss-implementation-plan`](docs/pmss-implementation-plan.md) | Implementation plan: steps 0–7 with status and pull requests |
 
-The documents are written in German. References such as "design 7.9" or "specification 3.2" in this repository point to sections of these documents.
+The documents are written in English. References such as "design 7.9" or "specification 3.2" in this repository point to sections of these documents.
+
+The German versions (`docs/*.de.md`) are archived as of 4 December 2026 and no longer maintained; the English versions are authoritative.
 
 ## Layout
 

@@ -1,6 +1,10 @@
 # Design: Phylax MQTT Security Service mit Mosquitto Dynamic Security
 
-**Status:** Entwurf zur technischen Review\
+> **Archiviert – wird nicht mehr gepflegt**
+> Stand: Version 1.2 vom 4. Dezember 2026. Maßgeblich ist die englische Fassung
+> [`phylax-mqtt-security-service-design.md`](phylax-mqtt-security-service-design.md); Änderungen erfolgen nur dort.
+
+**Status:** Archiviert (nicht gepflegt)\
 **Version:** 1.2\
 **Datum:** 4. Dezember 2026\
 **Zielumgebung:** Mosquitto in [IOTstack](https://github.com/SensorsIot/IOTstack) (Docker Compose)\

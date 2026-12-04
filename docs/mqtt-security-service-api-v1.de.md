@@ -1,7 +1,12 @@
 # MQTT Security Service API v1
 ## Schnittstellenspezifikation zwischen TasmoFleet und einem externen MQTT Security Service
 
-**Status:** Zur Durchsicht durch die TasmoFleet-Maintainer  
+> **Archiviert – wird nicht mehr gepflegt**
+> Stand: Version 1.1 vom 24. November 2026. Maßgeblich ist die englische Fassung
+> [`mqtt-security-service-api-v1.md`](mqtt-security-service-api-v1.md); Änderungen erfolgen nur dort.
+> Bei Abweichungen gilt ausschließlich die englische Fassung.
+
+**Status:** Archiviert (nicht gepflegt)  
 **Version:** 1.1  
 **Datum:** 24. November 2026  
 **Grundlage:** Architektur-Überblick (`mqtt-security-overview`) und PMSS-Detaildokument (`phylax-mqtt-security-service-design`), jeweils in der aktuellen Fassung  

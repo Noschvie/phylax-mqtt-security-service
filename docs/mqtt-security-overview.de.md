@@ -1,7 +1,11 @@
 # MQTT Security Management – TasmoFleet und PMSS
 ## Architektur-Überblick – Draft for Review
 
-**Status:** Draft – zur technischen Durchsicht  
+> **Archiviert – wird nicht mehr gepflegt**
+> Stand: Version 1.1 vom 25. November 2026. Maßgeblich ist die englische Fassung
+> [`mqtt-security-overview.md`](mqtt-security-overview.md); Änderungen erfolgen nur dort.
+
+**Status:** Archiviert (nicht gepflegt)  
 **Version:** 1.1  
 **Datum:** 25. November 2026  
 **Detaildokument:** `phylax-mqtt-security-service-design` (aktuelle Fassung)  
