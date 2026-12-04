@@ -1,0 +1,43 @@
+# DynSec bootstrap commands (PMSS design 6.2, step 3). Example for one shared
+# legacy user and the IOTstack container healthcheck; adapt the user names.
+# One mosquitto_ctrl dynsec command per line; "#" at line start = comment.
+# Topics are passed literally (no shell expansion).
+
+# Default deny
+setDefaultACLAccess publishClientSend deny
+setDefaultACLAccess publishClientReceive deny
+setDefaultACLAccess subscribe deny
+setDefaultACLAccess unsubscribe allow
+
+# Admins (certificate only, no password)
+createRole role_security_manager
+addRoleACL role_security_manager publishClientSend $CONTROL/dynamic-security/# allow
+addRoleACL role_security_manager publishClientReceive $CONTROL/dynamic-security/# allow
+addRoleACL role_security_manager subscribePattern $CONTROL/dynamic-security/# allow
+addRoleACL role_security_manager publishClientReceive $SYS/# allow
+addRoleACL role_security_manager subscribePattern $SYS/# allow
+createClient pmss-admin
+addClientRole pmss-admin role_security_manager
+createClient pmss-breakglass-admin
+addClientRole pmss-breakglass-admin role_security_manager
+
+# Legacy: everything below #, but not $SYS/# and $CONTROL/#
+createRole role_legacy
+addRoleACL role_legacy publishClientSend # allow
+addRoleACL role_legacy publishClientReceive # allow
+addRoleACL role_legacy subscribePattern # allow
+createClient legacy-shared-user
+addClientRole legacy-shared-user role_legacy
+
+# IOTstack container healthcheck (HEALTHCHECK_USER); omit without IOTstack
+createRole role_healthcheck
+addRoleACL role_healthcheck publishClientSend iotstack/mosquitto/healthcheck allow
+addRoleACL role_healthcheck publishClientReceive iotstack/mosquitto/healthcheck allow
+addRoleACL role_healthcheck subscribeLiteral iotstack/mosquitto/healthcheck allow
+createClient healthcheck-user
+addClientRole healthcheck-user role_healthcheck
+
+# Remove bootstrap admin and role "admin" (order matters, design 6.2)
+addClientRole dynsec-bootstrap role_security_manager
+deleteRole admin
+deleteClient dynsec-bootstrap
