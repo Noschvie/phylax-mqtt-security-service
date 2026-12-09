@@ -152,8 +152,9 @@ DynSec only replaces `%u` and `%c` from Mosquitto **2.1**. In 2.0.x, ACL topics 
 |---|---|---|
 | Subscribe | `cmnd/%u/#` | Own commands |
 | Subscribe | `cmnd/<GroupTopic1…4>/#` | Up to four per device |
-| Subscribe | `cmnd/<FallbackTopic>/#` | Contains the MAC, e.g. `cmnd/<mac>_fb/#` |
+| Subscribe | `cmnd/<MqttClient>_fb/#` | FallbackTopic, built from `MqttClient` (default `DVES_` plus the last 6 hex digits of the MAC, changeable), e.g. `cmnd/DVES_345678_fb/#` |
 | Publish | `stat/%u/#` | Responses, including FILEDOWNLOAD |
+| Publish | `stat/<MqttClient>_fb/#` | Responses to commands via the FallbackTopic |
 | Publish | `tele/%u/#` | Telemetry, including LWT (retained) |
 | Publish | `tasmota/discovery/<MAC>/#` | Depends on the MAC, not on the topic |
 
