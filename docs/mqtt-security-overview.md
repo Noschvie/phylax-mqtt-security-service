@@ -160,7 +160,7 @@ DynSec only replaces `%u` and `%c` from Mosquitto **2.1**. In 2.0.x, ACL topics 
 
 GroupTopic, FallbackTopic and discovery do not fit the scheme with `%u`.
 
-**Role per device** (D-53, specification S-7, PMSS 6.4): These topics are placed in a separate role per device named `tf_role_dev_<mac>`: MAC in lower case, 12 hex characters without separators, e.g. `tf_role_dev_a4cf12345678`. The topic is stored in the `textname` of the role. If the topic changes, a new client is created; the device role stays.
+**Role per device** (D-53, specification S-7, PMSS 6.4): These topics are placed in a separate role per device named `tf_role_dev_<mac>`: MAC in lower case, 12 hex characters without separators, e.g. `tf_role_dev_a4cf12345678`. The topic is stored in the `textname` of the role. If the topic changes, a new client is created; the device role stays. The MAC only names the role because it is unique and stable. The ACLs inside use the actual topics: `cmnd/<GroupTopic1…4>/#`, `cmnd/<MqttClient>_fb/#`, `stat/<MqttClient>_fb/#` and `tasmota/discovery/<MAC>/#`. When `MqttClient` or a GroupTopic changes, TasmoFleet must update the role. `%c` is not used, because the client ID is not authenticated. Devices with the same `MqttClient` get no device role until the conflict is resolved (specification S-7).
 
 **GroupTopic1–4:** The profile must allow all GroupTopics that are actually set. From TasmoFleet 0.42.0 all four are read (hellwand/tasmofleet#1005). A device with GroupTopics that have not been read counts as incomplete for profile generation. Publish permissions on a GroupTopic must be treated like `cmnd/+/#`.
 
@@ -558,7 +558,7 @@ Template for the DynSec commands: PMSS 6.2 and `testbroker-dynsec/dynsec-setup.t
 
 - [ ] Implement interface specification v1 in TasmoFleet (question 16, D-52), including the rules for the token exchange (S-16, S-17).
 - [ ] In the OIDC provider (configuration as code): role or group `security-admin`, `write` only for `security-admin`, TasmoFleet client with token exchange, login flow with second factor. Keycloak: client scope `write` with role mapping, standard token exchange. authentik: separate provider for PMSS with federation to the TasmoFleet provider and a policy for `write`.
-- [ ] Profile generation from Tasmota data (GroupTopic1–4, FallbackTopic, MAC), device roles `tf_role_dev_<mac>` (D-53).
+- [ ] Profile generation from Tasmota data (GroupTopic1–4, `MqttClient` for the FallbackTopic, MAC), device roles `tf_role_dev_<mac>` (D-53).
 
 ### Phase 4 – Individual credentials and restricting permissions
 
@@ -664,7 +664,7 @@ Template for the DynSec commands: PMSS 6.2 and `testbroker-dynsec/dynsec-setup.t
 | D-50 | No service accounts with `write` in production; administrators via Device Authorization Grant | ✅ Decided (PMSS v0.12) |
 | D-51 | No audit endpoint in PMSS; TasmoFleet keeps the audit of approvals | ✅ Decided (PMSS v0.12) |
 | D-52 | Interface specification "MQTT Security Service API v1" as the basis of the integration: TasmoFleet depends on the specification, PMSS is the reference implementation; in case of deviations, the specification applies | ✅ Decided (PMSS v0.13) |
-| D-53 | GroupTopic, FallbackTopic and discovery of a Tasmota device in a separate role `tf_role_dev_<mac>` (MAC lower case, 12 hex characters, topic in `textname`) | ✅ Decided (specification S-7, PMSS v0.13) |
+| D-53 | GroupTopic, FallbackTopic and discovery of a Tasmota device in a separate role `tf_role_dev_<mac>` (MAC lower case, 12 hex characters, topic in `textname`). The MAC names the role because it is unique and stable; the ACLs use the actual topics, the FallbackTopic from `MqttClient`. TasmoFleet updates the role when `MqttClient` or a GroupTopic changes; no `%c`, because the client ID is not authenticated | ✅ Decided (specification S-7, PMSS v0.13) |
 | D-54 | TasmoFleet does not store MQTT passwords permanently, but only until the successful transfer to the device or until the abort (question 15) | ✅ Decided |
 | D-55 | PMSS API accepts only tokens of the configured OIDC provider that users use to log in to TasmoFleet; Keycloak and authentik are tested (question 31) | ✅ Decided (specification S-15, PMSS SEC-15) |
 | D-56 | TasmoFleet requests `write` only for `security-admin`, falls back once to `read` if rejected, and evaluates `scope` of the exchanged token | ✅ Decided (specification S-16) |
@@ -684,7 +684,7 @@ These are collected and will later be submitted as a feature issue to hellwand/t
 - [ ] Handle errors by `status` and `code` (`application/problem+json`, RFC 9457), not by `title` or `detail`.
 - [ ] Compare and change group membership via the group: it belongs to the group and only goes into its `ETag`, not into that of the client.
 - [ ] Allow only one running password change per client (a password change does not change the `ETag`).
-- [ ] Create GroupTopic, FallbackTopic and discovery per device in a role `tf_role_dev_<mac>` (MAC in lower case, 12 hex characters, topic in `textname`; D-53).
+- [ ] Create GroupTopic, FallbackTopic and discovery per device in a role `tf_role_dev_<mac>` (MAC in lower case, 12 hex characters, topic in `textname`; D-53). FallbackTopic ACLs from `MqttClient` (`Status 6`); update the role when `MqttClient` or a GroupTopic changes; show a conflict for duplicate `MqttClient` values instead of creating the role.
 - [ ] Show warnings (`warnings`) from the responses during approval.
 - [ ] Exchange the user token via token exchange (RFC 8693) at the same OIDC provider for a token for the security service (`aud` = security service); TasmoFleet as a confidential client. Exchange a valid session token, refresh it beforehand if needed; call the token endpoint via the same public URL as the login (specification S-17).
 - [ ] Request `write` only for `security-admin`; if the provider rejects, retry once with `read` only; then evaluate `scope` of the exchanged token and offer modifying functions only with `write`. Without `security-admin`, Keycloak responds with `200` and `scope=read`, authentik rejects the request with `write` (specification S-16).

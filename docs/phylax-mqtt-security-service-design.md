@@ -2,7 +2,7 @@
 
 **Status:** Draft for technical review\
 **Version:** 1.2\
-**Date:** December 4, 2026\
+**Date:** December 9, 2026\
 **Target environment:** Mosquitto in [IOTstack](https://github.com/SensorsIot/IOTstack) (Docker Compose)\
 **Broker:** Eclipse Mosquitto 2.1 or later, tested with 2.1.2, integration tests and production with 2.1.4, dress rehearsal of the migration on an IOTstack test host (arm64) with 2.1.4\
 **Identity Provider:** OIDC provider with token exchange according to RFC 8693; tested with Keycloak 26.8.2 and authentik 2026.8.6, at least Keycloak 26.2 or authentik 2026.8.3\
@@ -990,7 +990,12 @@ Proposed future roles (managed, with prefix):
 > `tf_role_dev_<mac>`: MAC in lowercase, 12 hexadecimal characters without
 > separators, e.g. `tf_role_dev_a4cf12345678`. The topic is stored in
 > `textname`. If the topic changes, a new client is created; the
-> device role remains.
+> device role remains. The MAC only names the role because it is unique
+> and stable. The ACLs inside use the actual topics:
+> `cmnd/<GroupTopic1…4>/#`, `cmnd/<MqttClient>_fb/#`,
+> `stat/<MqttClient>_fb/#` and `tasmota/discovery/<MAC>/#`. TasmoFleet
+> updates the role when `MqttClient` or a GroupTopic changes. `%c` is not
+> used, because the client ID is not authenticated.
 
 The final topic filters are not defined in this draft.
 They must be derived from the topic structures actually used and the
