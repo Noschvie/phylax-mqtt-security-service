@@ -3,7 +3,7 @@
 
 **Status:** Draft – for technical review  
 **Version:** 1.1  
-**Date:** 25 November 2026  
+**Date:** 9 December 2026  
 **Detail document:** `phylax-mqtt-security-service-design` (current version)  
 **Interface specification:** `mqtt-security-service-api-v1` ("MQTT Security Service API v1", current version)  
 **Identity provider:** OIDC provider with token exchange; tested with Keycloak 26.8.2 and authentik 2026.8.6, at least Keycloak 26.2 or authentik 2026.8.3

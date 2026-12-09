@@ -3,7 +3,7 @@
 
 **Status:** For review by the TasmoFleet maintainers  
 **Version:** 1.1  
-**Date:** 24 November 2026  
+**Date:** 9 December 2026  
 **Basis:** Architecture overview (`mqtt-security-overview`) and PMSS detail document (`phylax-mqtt-security-service-design`), each in the current version  
 **Reference implementation:** Phylax MQTT Security Service (PMSS), https://github.com/Noschvie/phylax-mqtt-security-service  
 **Machine-readable version:** `api/openapi.yaml` in the PMSS repository (OpenAPI 3.2.1, section 7.1)  
@@ -618,7 +618,7 @@ Further notes:
   - Name `tf_role_dev_<mac>`, `<mac>` = MAC in lower case, 12 hex characters without separators, e.g. `tf_role_dev_a4cf12345678`.
   - `textname` contains the topic, e.g. `Gerät wz-steckdose-tv: GroupTopics, FallbackTopic, Discovery`.
   - Reason: the MAC is unique, has a fixed length and no special characters; FallbackTopic and discovery depend on it anyway. If the topic changes, a new client is created (user name = topic, D-15), the device role stays and is assigned to the new client.
-  - The FallbackTopic ACLs use the Tasmota `MqttClient`, not the MAC: `cmnd/<MqttClient>_fb/#` for commands (`subscribePattern`, `publishClientReceive`) and `stat/<MqttClient>_fb/#` for responses (`publishClientSend`). `MqttClient` defaults to `DVES_` plus the last 6 hex digits of the MAC, e.g. `DVES_345678`, but can be changed on the device with the `MqttClient` command. TasmoFleet reads it from `Status 6`.
+  - The FallbackTopic ACLs use the Tasmota `MqttClient`, not the MAC: `cmnd/<MqttClient>_fb/#` for commands (`subscribePattern`, `publishClientReceive`) and `stat/<MqttClient>_fb/#` for responses (`publishClientSend`). `MqttClient` defaults to `DVES_` plus the last 6 hex digits of the MAC, e.g. `DVES_345678`, but can be changed on the device with the `MqttClient` command. TasmoFleet reads it from `Status 6`. Because `MqttClient` can be changed, it is not guaranteed to be unique: if two devices report the same `MqttClient`, TasmoFleet does not create or change a device role for them and shows the conflict. Otherwise both device roles would allow the same `cmnd/<MqttClient>_fb/#`, and one device could receive the other's fallback commands.
   - Topics in the ACLs keep their spelling, e.g. `tasmota/discovery/A4CF12345678/#` in upper case.
 - The export is the backup that TasmoFleet stores before applying. ✅ D-43
 
