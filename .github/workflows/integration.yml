@@ -12,7 +12,7 @@ name: Integration
 
 on:
   pull_request:
-  # development, tags and the weekly rebuild run this workflow from release.yml
+  # main, tags and the weekly rebuild run this workflow from release.yml
   # before the image is pushed.
   workflow_call:
     inputs:
