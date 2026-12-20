@@ -163,6 +163,7 @@ func TestExposureWarnings(t *testing.T) {
 	}
 	ok := []ACL{
 		rx("cmnd/%u/#"), rx("cmnd/tasmotas/#"), rx("cmnd/DVES_345678_fb/#"), rx("stat/#"), rx("cmnd/+/POWER"),
+		rx("cmnd/pmss-any-device/FILEUPLOAD"), rx("cmnd/+"),
 		{"publishClientSend", "cmnd/#", true, 0},
 		{"subscribePattern", "cmnd/#", true, 0},
 		{"publishClientReceive", "cmnd/#", false, 10},

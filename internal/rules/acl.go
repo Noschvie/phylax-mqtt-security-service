@@ -10,10 +10,6 @@ import (
 	"strings"
 )
 
-// anyDevice stands for an arbitrary device topic when a filter is checked
-// against cmnd/<topic>/…; a literal level or %u in a filter does not match it.
-const anyDevice = "pmss-any-device"
-
 // ACLInput is an ACL as sent by the caller; Allow and Priority are pointers
 // to tell "missing" from false/0 (A-7: allow is required).
 type ACLInput struct {
@@ -125,7 +121,7 @@ func DenyWarnings(acls []ACL, pointer string) []Warning {
 // publishClientReceive that delivers Tasmota's MQTT file transfer commands
 // (cmnd/<topic>/FILEUPLOAD and FILEDOWNLOAD) of any device to the role: these
 // carry the device's MQTT password in clear text. Filters with a literal
-// topic level or %u only reach one device and are fine. Pointers refer to
+// topic level or %u do not cover every device and give no warning. Pointers refer to
 // the positions in the request list.
 func ExposureWarnings(acls []ACL, pointer string) []Warning {
 	warnings := []Warning{}
@@ -134,7 +130,7 @@ func ExposureWarnings(acls []ACL, pointer string) []Warning {
 			continue
 		}
 		for _, name := range []string{"FILEUPLOAD", "FILEDOWNLOAD"} {
-			if !filterMatches(a.Topic, "cmnd/"+anyDevice+"/"+name) {
+			if !filterCoversAll(a.Topic, []string{"cmnd", "*", name}) {
 				continue
 			}
 			warnings = append(warnings, Warning{

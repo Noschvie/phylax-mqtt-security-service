@@ -1530,7 +1530,7 @@ service sets `WWW-Authenticate` according to RFC 6750.
 UTC. Path parameters are URL-encoded (`CN%3Dhomeassistant%2CO%3Dmqtt-apps`);
 the service decodes them with `r.PathValue`. Responses to modifying
 requests with a body contain `warnings` (two cases so far:
-a deny rule without higher priority, and a receive rule on `cmnd/#`). A provided password is not
+a deny rule without higher priority, and a receive rule on `cmnd/#` or another filter matching `cmnd/<any topic>/FILEUPLOAD` or `FILEDOWNLOAD`). A provided password is not
 included in the response (`"passwordGenerated": false`).
 
 Not part of v1 and still available only through `mosquitto_ctrl` (break-glass,
@@ -2240,8 +2240,8 @@ Additional integration test cases:
     `role_legacy` in the test).
 -   [ ] A deny rule without higher priority than an allow rule of the same
     type produces a warning.
--   [ ] An allow rule `publishClientReceive` on `cmnd/#` or on
-    `cmnd/+/FILEUPLOAD|FILEDOWNLOAD` produces the warning
+-   [ ] An allow rule `publishClientReceive` on `cmnd/#`,
+    `cmnd/+/FILEUPLOAD` or `cmnd/+/FILEDOWNLOAD` produces the warning
     `cmnd_receive_exposed`; `cmnd/%u/#` does not.
 
 Broker connection test cases (A-9, Section 7.2):

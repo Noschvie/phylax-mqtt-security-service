@@ -178,20 +178,23 @@ func CheckTopicFilter(topic string) string {
 	return ""
 }
 
-// filterMatches reports whether topic matches the MQTT topic filter.
-func filterMatches(filter, topic string) bool {
-	lf, lt := strings.Split(filter, "/"), strings.Split(topic, "/")
-	for i, f := range lf {
+// filterCoversAll reports whether filter matches every topic of the form
+// given by levels, where "*" stands for an arbitrary level. A literal level
+// or %u in place of "*" reaches only some topics and does not cover them.
+func filterCoversAll(filter string, levels []string) bool {
+	for i, f := range strings.Split(filter, "/") {
 		switch {
 		case f == "#":
 			return true
-		case i >= len(lt):
+		case i >= len(levels):
 			return false
-		case f != "+" && f != lt[i]:
+		case levels[i] == "*" && f != "+":
+			return false
+		case levels[i] != "*" && f != "+" && f != levels[i]:
 			return false
 		}
 	}
-	return len(lf) == len(lt)
+	return len(strings.Split(filter, "/")) == len(levels)
 }
 
 // FiltersOverlap reports whether some topic matches both filters.
