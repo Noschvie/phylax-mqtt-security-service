@@ -252,6 +252,7 @@ For TasmoFleet this means: whether a client is in a group is compared via the gr
 - If the password is missing in the request, the service generates one (`crypto/rand`).
 - A generated password appears exactly once in the response, with `Cache-Control: no-store`. The service neither stores nor logs it.
 - **TasmoFleet stores the password of a device permanently and encrypted** ✅ D-54: Tasmota requires the device's own MQTT password in the start message of every MQTT file transfer (`FILEUPLOAD`, `FILEDOWNLOAD`), so backups and restores over MQTT are impossible without it. TasmoFleet **must** store it encrypted in its database and **must not** show it in logs, exports or the UI after the initial transfer. The service is not affected: it still returns the password once and keeps nothing.
+- **Store before transfer, key handling:** TasmoFleet stores the password **before** it sends it to the device. It uses authenticated encryption; the key does not live in the database or in its backups (environment secret, secret store or KMS), can be replaced with re-encryption of all stored passwords, and is backed up separately from the database. If the key is lost, TasmoFleet requests new passwords from the service and writes them to the devices again (overview 6.2, minimum requirements).
 - Certificate clients (name starts with `CN=`) never have a password.
 
 ### 3.4 Error responses
@@ -1012,8 +1013,9 @@ security-admin        TasmoFleet                         Security Service       
      │                    │ POST /api/v1/roles (device role) ──►│                    │
      │                    │ POST /api/v1/clients ──────────────►│                    │
      │                    │◄────────────── 201 + password ──────│                    │
+     │                    │ store password (encrypted)          │                    │
      │                    │ Backlog MqttUser …; MqttPassword … ─────────────────────►│
-     │                    │ store password (encrypted)          │                    │ reconnect
+     │                    │                                     │                    │ reconnect
      │                    │ check connection and permissions    │                    │
      │                    │ failure → fallback via HTTP API ────────────────────────►│
 ```
@@ -1026,15 +1028,17 @@ Preconditions that TasmoFleet checks before the first call (✅ overview 6.2, 12
 - [ ] The device's HTTP API is reachable (`SetOption128` not `1`), otherwise block or warn.
 - [ ] Exchanged token contains `write`.
 
-If a step responds with `504 broker_timeout`, TasmoFleet aborts the procedure, reads the export again and presents the new diff for approval (section 3.7). The device only gets credentials via `Backlog` once the client has definitely been created and TasmoFleet has a password for it.
+If a step responds with `504 broker_timeout`, TasmoFleet aborts the procedure, reads the export again and presents the new diff for approval (section 3.7). The device only gets credentials via `Backlog` once the client has definitely been created and TasmoFleet has **stored** the password encrypted (D-54): a crash or storage failure after the transfer must not leave the device with a password that TasmoFleet cannot recover.
 
 ### 5.1 Recommendation: password rotation
 
 A controlled, automated password change is recommended. Once it works reliably without manual intervention, it can run regularly. It builds on the stored password (section 3.3, D-54).
 
 - Only for devices that are online and have a way back via HTTP (`SetOption128` not `1`); one device at a time (section 4.4).
-- **Sequence:** set the new password in the service (`POST /api/v1/clients/{username}/password`, generated or supplied) → send it to the device via `Backlog MqttPassword …` → wait for the reconnect (LWT `Online`) → store the new password.
-- **Rollback:** TasmoFleet keeps the old password until the new connection is confirmed. If the switch fails, the old password is set on the broker again, if necessary via the device's HTTP API. Storing the password is what makes this rollback possible.
+- **Two credential copies:** the broker (set via the service) and the device must match, so a rollback has two separate steps.
+- **Sequence:** set the new password in the service (`POST /api/v1/clients/{username}/password`, generated or supplied) → store it encrypted as *pending*, next to the old one → send it to the device via `Backlog MqttPassword …` → wait for the reconnect (LWT `Online`) → mark it as current and delete the old one.
+- **Rollback:** TasmoFleet keeps the old password until the new connection is confirmed. On failure it sets the old password on both copies: on the broker with `POST /api/v1/clients/{username}/password` and the old password as the supplied one, and on the device with `MqttPassword <old>` via its HTTP API. Both commands are idempotent, so they are safe when the device state is unclear. Only after the reconnect with the old password is the pending one dropped. If the device cannot be reached via HTTP, TasmoFleet stops and reports it for manual handling.
+- **`504 broker_timeout`** means that the state is unknown (section 3.7). The sequence is not repeated blindly: TasmoFleet requests a new password again and treats the device as not yet changed. A step that ends with an unclear state stops the rotation for this device and reports it. The rotation only counts as automated once such cases are handled without manual intervention.
 - **Audit** every change (who, which client, result), without the password.
 - Before regular automatic rotation is recommended, the sequence and the rollback are to be tested with `mqtt-acl-verify` (open).
 
