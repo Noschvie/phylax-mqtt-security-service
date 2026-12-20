@@ -326,14 +326,15 @@ A controlled, automated password change is recommended. Once it works reliably w
   1. Set the new password in PMSS (`POST /api/v1/clients/{username}/password`, generated or supplied).
   2. Store the new password encrypted as *pending*, next to the old one. Only then continue.
   3. Send it to the device via `Backlog MqttPassword …`.
-  4. Wait for the reconnect (LWT `Online`).
+  4. Wait for the proof of a new session (see below).
   5. Mark the new password as current and delete the old one.
 - **Rollback:** TasmoFleet keeps the old password until the new connection is confirmed. If the switch fails, both copies are set back to the old password:
   1. Broker: `POST /api/v1/clients/{username}/password` with the old password as the supplied password.
   2. Device: `MqttPassword <old>` via its HTTP API. Both commands are idempotent, so they are safe if the device state is unclear (Backlog sent, but no reconnect).
-  3. Wait for the reconnect with the old password; only then drop the pending password.
+  3. Wait for the proof of a new session with the old password; only then drop the pending password.
 
   If the device cannot be reached via HTTP, it stays off MQTT: stop and report it for manual handling (break-glass), no further attempts.
+- **Proof of a new session:** the retained LWT `Online` of the device proves nothing, because it stays on the broker from the old session. TasmoFleet accepts the change (and the rollback) only after a fresh session: a live (not retained) `tele/<topic>/LWT` `Online` received after the `Backlog` or HTTP command, and a successful authenticated probe, e.g. `Status 6` answered with a higher `MqttCount` than before the change. Without this proof the old password is not deleted.
 - **PMSS `504 broker_timeout`** means that the state is unknown (specification S-13). The sequence is not repeated blindly: TasmoFleet requests a new password again and treats the device as not yet changed. A step that ends with an unclear state stops the rotation for this device and reports it; the rotation only counts as automated once such cases are handled without manual intervention.
 - **Audit** every change (who, which client, result), without the password.
 - Before regular automatic rotation is recommended, the sequence and the rollback are tested with `mqtt-acl-verify` (open).
@@ -414,7 +415,7 @@ All CA keys are kept offline. Every listener with client certificates trusts exa
 
 | Function | operator | admin | security-admin |
 |---|---|---|---|
-| View devices, send commands | ✅ | ✅ | ❌ |
+| View devices, send commands (except MQTT file transfers) | ✅ | ✅ | ❌ |
 | Configure devices, backup/restore via HTTP | ❌ | ✅ | ❌ |
 | Backup/restore via MQTT (carries the device password, uses the stored password) | ❌ | ❌ | ✅ |
 | Manage MQTT clients, profiles and exceptions | ❌ | ❌ | ✅ |
@@ -423,7 +424,7 @@ All CA keys are kept offline. Every listener with client certificates trusts exa
 | Write new MQTT credentials to devices | ❌ | ❌ | ✅ |
 | View the audit log of approvals in TasmoFleet | ❌ | read-only | ✅ |
 
-Roles without security permission do not see MQTT credentials, not even masked. MQTT backups and restores are part of the security capability (section 6.2), because TasmoFleet uses the stored device password for them; HTTP backups do not need it and stay with `admin`. If TasmoFleet grants the security capability separately from the administration (recommendation, section 6.2), this row follows that grant.
+Roles without security permission do not see MQTT credentials, not even masked. MQTT backups and restores (`FILEUPLOAD`, `FILEDOWNLOAD`) are part of the security capability (section 6.2) and are excluded from the general command grant of `operator` and `admin`, because TasmoFleet uses the stored device password for them; HTTP backups do not need it and stay with `admin`. If TasmoFleet grants the security capability separately from the administration (recommendation, section 6.2), this row follows that grant.
 
 **Audit:** TasmoFleet keeps its own audit of approvals (who approved which diff); `admin` may read it. The PMSS audit (before and after state) goes into the log to the central syslog service, access only for operations. PMSS has no audit endpoint.
 
