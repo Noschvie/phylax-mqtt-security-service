@@ -183,7 +183,7 @@ Without a priority, both rules have priority 0 and the order is undefined. For c
 | `stat/<topic>/FILEUPLOAD` | status only | no |
 | `stat/<topic>/FILEDOWNLOAD` | config / file content | yes (denied above) |
 
-> **Invariant:** apart from the device itself (`cmnd/%u/#` and its device role), **no managed role may receive `cmnd/#`**, that is, hold `publishClientReceive` on `cmnd/#` or on a filter that matches `cmnd/<any topic>/FILEUPLOAD` or `FILEDOWNLOAD`. PMSS warns when a managed role gets such a rule (`cmnd_receive_exposed`, like `deny_priority_not_higher`). The warning does not prevent the change.
+> **Invariant:** apart from the device itself (`cmnd/%u/#` and its device role), **no managed role may receive `cmnd/#`**, that is, hold `publishClientReceive` on `cmnd/#` or on a filter that matches `cmnd/<any topic>/FILEUPLOAD` or `FILEDOWNLOAD`. PMSS warns when a managed role gets such a rule (`cmnd_receive_exposed`, like `deny_priority_not_higher`). The warning does not prevent the change. **GroupTopics:** device roles legitimately receive `cmnd/<GroupTopic>/#`, and a GroupTopic is shared by several devices. PMSS cannot recognise it, so it gives no warning; instead, MQTT file transfers (`FILEUPLOAD`, `FILEDOWNLOAD`) must be sent only to the topic of the device itself, never to a GroupTopic or the FallbackTopic.
 
 **TLS:** The password travels in clear text in `cmnd/<topic>/FILEUPLOAD` and `FILEDOWNLOAD`. When MQTT backups are used, TLS between clients and broker is **recommended** (listener 8883, see hellwand/tasmofleet#856 and #857).
 
