@@ -83,14 +83,18 @@ Production images are built only by [`.github/workflows/release.yml`](.github/wo
 
 | Trigger | Image tags |
 |---|---|
-| Push to `main` | `edge`, `sha-<commit>` |
+| Push to `development` | `edge`, `sha-<commit>` |
 | Tag `vX.Y.Z` | `vX.Y.Z` |
-| Weekly (Monday 03:17 UTC) and manual run on `main` | Rebuild of `edge` and of the newest release `vX.Y.Z` (same tag, new digest) |
+| Weekly (Monday 03:17 UTC) and manual run on `development` | Rebuild of `edge` and of the newest release `vX.Y.Z` (same tag, new digest) |
 | Pull request that changes `release.yml` or the `Dockerfile` | Dry run, no push |
 
-There is no `latest` tag. A release:
+There is no `latest` tag. Development happens on `development`; `main` always holds the state of the newest release. A release:
+
+1. Open a pull request `development` → `main`; CI and the integration tests run on it. Merge it as a merge commit (no squash), so that `main` and `development` keep the same history.
+2. Tag the merge commit on `main` and push the tag:
 
 ```sh
+git checkout main && git pull
 git tag -a v0.1.0 -m "v0.1.0"
 git push origin v0.1.0
 ```
