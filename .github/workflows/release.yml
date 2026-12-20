@@ -4,16 +4,16 @@ name: Release
 # integration tests first, then a multi-arch build (linux/amd64,
 # linux/arm64) and the push to ghcr.io – only if all tests pass.
 #
-#   push to development   → edge, sha-<commit>
-#   tag vX.Y.Z            → vX.Y.Z (set on main after the release pull request)
+#   push to main          → edge, sha-<commit>
+#   tag vX.Y.Z            → vX.Y.Z
 #   pull request          → dry run without push (release files only)
-#   weekly / manual run   → rebuild of development (edge) and of the newest
+#   weekly / manual run   → rebuild of main (edge) and of the newest
 #                           release tag (same tag, new digest), so Go patch
 #                           releases and Debian security updates arrive
 
 on:
   push:
-    branches: [development]
+    branches: [main]
     tags: ["v*.*.*"]
   schedule:
     - cron: "17 3 * * 1" # Monday 03:17 UTC
@@ -27,8 +27,6 @@ on:
 permissions:
   contents: read
 
-# Scheduled runs use the default branch (development), so pushes and weekly
-# rebuilds of edge share one group and cannot overtake each other.
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -58,18 +56,18 @@ jobs:
           case "$GITHUB_EVENT_NAME/$GITHUB_REF" in
             push/refs/tags/*)
               items=$(release "$GITHUB_REF_NAME") ;;
-            push/refs/heads/development)
+            push/refs/heads/main)
               items=$(edge HEAD) ;;
             pull_request/*)
               sha=$(git rev-parse HEAD)
               items="{\"ref\":\"$sha\",\"version\":\"pr-${sha:0:7}\",\"tags\":\"$IMAGE:pr-${sha:0:7}\"}" ;;
-            schedule/*|workflow_dispatch/refs/heads/development)
-              items=$(edge origin/development)
+            schedule/*|workflow_dispatch/refs/heads/main)
+              items=$(edge origin/main)
               # Newest release without pre-release suffix.
               latest=$(git tag -l 'v*.*.*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)
               [ -n "$latest" ] && items="$items,$(release "$latest")" ;;
             *)
-              echo "Manual runs only from development" >&2; exit 1 ;;
+              echo "Manual runs only from main" >&2; exit 1 ;;
           esac
           echo "matrix={\"include\":[$items]}" >> "$GITHUB_OUTPUT"
           echo "Targets: [$items]"
