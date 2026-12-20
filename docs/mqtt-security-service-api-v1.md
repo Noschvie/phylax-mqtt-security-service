@@ -180,6 +180,8 @@ Configuration in TasmoFleet ✅ S-12:
 | Token endpoint | not configured, but taken from the OIDC configuration of the login |
 | Marker of managed objects, prefixes, limits | not configured, but taken from `GET /api/v1/info` (section 4.1) |
 
+**Security capability (recommendation)** ✅ D-54: approving target states, writing credentials, rotating passwords and MQTT backups that carry the device password are security operations, not day-to-day administration. TasmoFleet **should** allow this capability to be granted separately from day-to-day administration, e.g. to a dedicated group with a second factor. Pointing the setting "Role or group for `write`" at the admin group is permitted, but **not recommended**. The specification does not prescribe how TasmoFleet implements its roles.
+
 ### 2.3 Requirements for the OIDC provider
 
 ✅ S-15: The provider must support the following. The columns show how the tested providers implement it.
@@ -249,6 +251,8 @@ For TasmoFleet this means: whether a client is in a group is compared via the gr
 - Exactly 24 characters from `A–Z a–z 0–9`, otherwise `422`.
 - If the password is missing in the request, the service generates one (`crypto/rand`).
 - A generated password appears exactly once in the response, with `Cache-Control: no-store`. The service neither stores nor logs it.
+- **TasmoFleet stores the password of a device permanently and encrypted** ✅ D-54: Tasmota requires the device's own MQTT password in the start message of every MQTT file transfer (`FILEUPLOAD`, `FILEDOWNLOAD`), so backups and restores over MQTT are impossible without it. TasmoFleet **must** store it encrypted in its database and **must not** show it in logs, exports or the UI after the initial transfer. The service is not affected: it still returns the password once and keeps nothing.
+- **Store before transfer, key handling:** TasmoFleet stores the password **before** it sends it to the device. It uses authenticated encryption; the key does not live in the database or in its backups (environment secret, secret store or KMS), can be replaced with re-encryption of all stored passwords, and is backed up separately from the database. If the key is lost, TasmoFleet requests new passwords from the service and writes them to the devices again (overview 6.2, minimum requirements).
 - Certificate clients (name starts with `CN=`) never have a password.
 
 ### 3.4 Error responses
@@ -1009,8 +1013,9 @@ security-admin        TasmoFleet                         Security Service       
      │                    │ POST /api/v1/roles (device role) ──►│                    │
      │                    │ POST /api/v1/clients ──────────────►│                    │
      │                    │◄────────────── 201 + password ──────│                    │
+     │                    │ store password (encrypted)          │                    │
      │                    │ Backlog MqttUser …; MqttPassword … ─────────────────────►│
-     │                    │ discard password                    │                    │ reconnect
+     │                    │                                     │                    │ reconnect
      │                    │ check connection and permissions    │                    │
      │                    │ failure → fallback via HTTP API ────────────────────────►│
 ```
@@ -1023,7 +1028,20 @@ Preconditions that TasmoFleet checks before the first call (✅ overview 6.2, 12
 - [ ] The device's HTTP API is reachable (`SetOption128` not `1`), otherwise block or warn.
 - [ ] Exchanged token contains `write`.
 
-If a step responds with `504 broker_timeout`, TasmoFleet aborts the procedure, reads the export again and presents the new diff for approval (section 3.7). The device only gets credentials via `Backlog` once the client has definitely been created and TasmoFleet has a password for it.
+If a step responds with `504 broker_timeout`, TasmoFleet aborts the procedure, reads the export again and presents the new diff for approval (section 3.7). The device only gets credentials via `Backlog` once the client has definitely been created and TasmoFleet has **stored** the password encrypted (D-54): a crash or storage failure after the transfer must not leave the device with a password that TasmoFleet cannot recover.
+
+### 5.1 Recommendation: password rotation
+
+A controlled, automated password change is recommended. Once it works reliably without manual intervention, it can run regularly. It builds on the stored password (section 3.3, D-54).
+
+- Only for devices that are online and have a way back via HTTP (`SetOption128` not `1`); one device at a time (section 4.4).
+- **Two credential copies:** the broker (set via the service) and the device must match, so a rollback has two separate steps.
+- **Sequence:** set the new password in the service (`POST /api/v1/clients/{username}/password`, generated or supplied) → store it encrypted as *pending*, next to the old one → send it to the device via `Backlog MqttPassword …` → wait for the proof of a new session → mark it as current and delete the old one.
+- **Rollback:** TasmoFleet keeps the old password until the new connection is confirmed. On failure it sets the old password on both copies: on the broker with `POST /api/v1/clients/{username}/password` and the old password as the supplied one, and on the device with `MqttPassword <old>` via its HTTP API. Both commands are idempotent, so they are safe when the device state is unclear. Only after the proof of a new session with the old password is the pending one dropped. If the device cannot be reached via HTTP, TasmoFleet stops and reports it for manual handling.
+- **Proof of a new session:** the retained LWT `Online` proves nothing, because it stays on the broker from the old session. TasmoFleet deletes the old password (or drops the pending one after a rollback) only after a live, not retained, `tele/<topic>/LWT` `Online` received after the command and a successful authenticated probe, e.g. `Status 6` answered with a higher `MqttCount` than before the change.
+- **`504 broker_timeout`** means that the state is unknown (section 3.7). The sequence is not repeated blindly: TasmoFleet requests a new password again and treats the device as not yet changed. A step that ends with an unclear state stops the rotation for this device and reports it. The rotation only counts as automated once such cases are handled without manual intervention.
+- **Audit** every change (who, which client, result), without the password.
+- Before regular automatic rotation is recommended, the sequence and the rollback are to be tested with `mqtt-acl-verify` (open).
 
 ## 6. Tasks of TasmoFleet
 
@@ -1035,7 +1053,9 @@ If a step responds with `504 broker_timeout`, TasmoFleet aborts the procedure, r
 | Drift report (target against export, without applying) | ✅ |
 | `If-Match` on every change; on `412` read again and have it approved again | ✅ |
 | On `504` do not repeat blindly, but read again; on a password change request a new password | ✅ S-13 |
-| Keep the password only until the successful transfer or until the abort | ✅ D-54 (overview, question 15) |
+| Store the password of a device encrypted and permanently; never in logs, exports or the UI after the initial transfer | ✅ D-54 (overview, question 15) |
+| Allow the security capability separately from day-to-day administration (recommendation, section 2.2) | should |
+| Rotate passwords in a controlled way with rollback (recommendation, section 5.1) | should |
 | Remember blocked names and subjects, number successors | ✅ D-40 |
 | Only one running password change per client | ✅ S-5 |
 | Compare group membership via the group | ✅ S-4 |
@@ -1093,6 +1113,7 @@ TasmoFleet does **not**: act on the broker as DynSec admin, publish on `$CONTROL
 | S-15 | No specific identity provider: OIDC provider with token exchange according to RFC 8693 and the properties from 2.3; access token with `scope` claim required | 1, 2.1, 2.3 |
 | S-16 | Request `write` only for `security-admin`; if rejected, once `read` only; always evaluate `scope` of the exchanged token | 2.2 |
 | S-17 | Security Manager only in OIDC mode; exchange a valid session token; token endpoint via the same public URL as the login | 2.2, 5 |
+| S-18 | TasmoFleet stores the device password encrypted and permanently (D-54); the security capability should be separable from administration; password rotation is recommended | 2.2, 3.3, 5.1 |
 
 ## References
 

@@ -1387,7 +1387,9 @@ characters over 24 positions yield around 142 bits.
 A provided password is intended for cases where the password
 is already fixed (e.g. on a device that cannot be configured remotely).
 Normally, the Security Service generates the password; TasmoFleet
-transfers it to the device and discards it afterwards (Overview question 15).
+stores it encrypted and then transfers it to the device (D-54, Overview
+question 15; key handling: Overview 6.2). The Security Service itself keeps
+nothing.
 
 > **Decision A-10 – `enable`/`disable` for certificate clients (Specification Section 4)**
 > `disableClient` affects only password authentication (Section 5.2).

@@ -291,9 +291,10 @@ After that, individual clients are switched over to their own users and the perm
 
 1. TasmoFleet requests a new client from PMSS.
 2. PMSS creates the client in DynSec, generates the password and returns it once to TasmoFleet (question 25).
-3. TasmoFleet transfers it to the device via `Backlog MqttUser <user>; MqttPassword <passwort>`.
-4. The device reconnects.
-5. TasmoFleet checks the connection and the allowed communication.
+3. TasmoFleet **stores the password encrypted first** (D-54). Only when this has succeeded does it continue; otherwise a crash or storage failure after the transfer would leave the device with a password that TasmoFleet cannot recover.
+4. TasmoFleet transfers it to the device via `Backlog MqttUser <user>; MqttPassword <passwort>`.
+5. The device reconnects.
+6. TasmoFleet checks the connection and the allowed communication.
 
 **Passwords** (D-41, D-42): The caller can supply a password; if it is missing, PMSS generates one. Every password consists of exactly 24 characters `A–Z a–z 0–9`. Reason: in `Backlog`, `;` separates the commands and a space separates command and value. Tasmota requires at least 5 characters and sets no maximum length.
 
@@ -303,11 +304,43 @@ After that, individual clients are switched over to their own users and the perm
 
 **Fallback path:** With wrong credentials, the device can no longer be reached via MQTT. The way back is the HTTP API of the device. Devices with `SetOption128 1` (HTTP API disabled) have no way back; TasmoFleet checks this beforehand and blocks or warns.
 
-**Decided (D-54, question 15):** TasmoFleet does not store passwords permanently, but only until the successful transfer to the device or until the switch-over is aborted. PMSS returns a generated password only once.
+**Decided (D-54, question 15, revised):** TasmoFleet stores the MQTT password of a device **permanently**, because Tasmota requires it in the start message of every MQTT file transfer (`FileUpload {"Password":"…",…}`, `FILEDOWNLOAD {"Password":"…",…}`) and rejects the transfer otherwise (`xdrv_02_1_mqtt_file.ino`). Without the stored password, MQTT backups and restores are impossible; devices would fall back to HTTP backups or could not be backed up at all (e.g. devices reachable only over MQTT). TasmoFleet already keeps device passwords since 0.41 (hellwand/tasmofleet#609).
+
+- The password **must** be stored encrypted in the database and **must not** appear in logs, exports or the UI after the initial transfer. It is stored **before** it is sent to the device (section 6.2, step 3).
+- **Key handling** (minimum requirements; the implementation is up to TasmoFleet): authenticated encryption (e.g. AES-256-GCM); the key does **not** live in the database or in its backups (environment secret, secret store or KMS), so that a database dump alone exposes no password; the key can be replaced, with re-encryption of all stored passwords (key rotation); the key is backed up separately from the database. If the key is lost, the passwords are lost, but not the devices: TasmoFleet requests new passwords from PMSS and writes them to the devices again (HTTP API as the way back, see above).
+- PMSS generates the password and returns it once (question 25). A password supplied by the caller in the PMSS format (exactly 24 characters `A–Z a–z 0–9`) is accepted. PMSS neither stores nor logs it.
+- A path in which TasmoFleet drives DynSec directly should generate passwords in the same format, so that later password changes via PMSS behave the same.
+- The password travels in clear text in `cmnd/<topic>/FILEUPLOAD` and `FILEDOWNLOAD`: no foreign role may receive `cmnd/#`, and TLS is recommended (section 4).
+
+The original decision (keep the password only until the transfer) is replaced by this one (issue #47, reported in hellwand/tasmofleet#1010).
+
+**Security role in TasmoFleet (recommendation):** Writing credentials to devices, rotating passwords, approving target states and running MQTT backups that carry the device password are security operations, not day-to-day administration. TasmoFleet **should** allow this security capability (approving target states, writing credentials, rotating passwords, MQTT backups that carry the device password) to be granted separately from day-to-day administration, e.g. to a dedicated group with a second factor. Pointing it at the admin group is permitted, but **not recommended**. The specification does not prescribe how TasmoFleet implements its roles (it may be a capability within the admin role; the group for `write` is a setting, specification 2.2). It builds on D-25 and the second factor for `security-admin`. The role matrix (section 7.2) assigns these operations to `security-admin`, including MQTT backups and restores; the matrix is authoritative if an implementation maps them differently.
+
+### 6.2.1 Password rotation (recommendation)
+
+A controlled, automated password change is recommended. Once it works reliably without manual intervention, it can run regularly.
+
+- Only for devices that are online and have a way back via HTTP (`SetOption128 0`); one device at a time (specification 4.4).
+- **Two credential copies:** the broker (set via PMSS) and the device (set via `Backlog` or its HTTP API) must match. A rollback therefore has two separate steps, one per copy.
+- **Sequence:**
+  1. Set the new password in PMSS (`POST /api/v1/clients/{username}/password`, generated or supplied).
+  2. Store the new password encrypted as *pending*, next to the old one. Only then continue.
+  3. Send it to the device via `Backlog MqttPassword …`.
+  4. Wait for the proof of a new session (see below).
+  5. Mark the new password as current and delete the old one.
+- **Rollback:** TasmoFleet keeps the old password until the new connection is confirmed. If the switch fails, both copies are set back to the old password:
+  1. Broker: `POST /api/v1/clients/{username}/password` with the old password as the supplied password.
+  2. Device: `MqttPassword <old>` via its HTTP API. Both commands are idempotent, so they are safe if the device state is unclear (Backlog sent, but no reconnect).
+  3. Wait for the proof of a new session with the old password; only then drop the pending password.
+
+  If the device cannot be reached via HTTP, it stays off MQTT: stop and report it for manual handling (break-glass), no further attempts.
+- **Proof of a new session:** the retained LWT `Online` of the device proves nothing, because it stays on the broker from the old session. TasmoFleet accepts the change (and the rollback) only after a fresh session: a live (not retained) `tele/<topic>/LWT` `Online` received after the `Backlog` or HTTP command, and a successful authenticated probe, e.g. `Status 6` answered with a higher `MqttCount` than before the change. Without this proof the old password is not deleted.
+- **PMSS `504 broker_timeout`** means that the state is unknown (specification S-13). The sequence is not repeated blindly: TasmoFleet requests a new password again and treats the device as not yet changed. A step that ends with an unclear state stops the rotation for this device and reports it; the rotation only counts as automated once such cases are handled without manual intervention.
+- **Audit** every change (who, which client, result), without the password.
+- Before regular automatic rotation is recommended, the sequence and the rollback are tested with `mqtt-acl-verify` (open).
 
 **Still to be clarified:**
 
-- rotation of passwords,
 - provisioning of devices and applications without Tasmota.
 
 ### 6.3 Recording the topic inventory
@@ -382,15 +415,16 @@ All CA keys are kept offline. Every listener with client certificates trusts exa
 
 | Function | operator | admin | security-admin |
 |---|---|---|---|
-| View devices, send commands | ✅ | ✅ | ❌ |
-| Configure devices, backup/restore | ❌ | ✅ | ❌ |
+| View devices, send commands (except MQTT file transfers) | ✅ | ✅ | ❌ |
+| Configure devices, backup/restore via HTTP | ❌ | ✅ | ❌ |
+| Backup/restore via MQTT (carries the device password, uses the stored password) | ❌ | ❌ | ✅ |
 | Manage MQTT clients, profiles and exceptions | ❌ | ❌ | ✅ |
 | Review (diff) and apply changes to the broker | ❌ | ❌ | ✅ |
 | Create, change, disable MQTT credentials | ❌ | ❌ | ✅ |
 | Write new MQTT credentials to devices | ❌ | ❌ | ✅ |
 | View the audit log of approvals in TasmoFleet | ❌ | read-only | ✅ |
 
-Roles without security permission do not see MQTT credentials, not even masked.
+Roles without security permission do not see MQTT credentials, not even masked. MQTT backups and restores (`FILEUPLOAD`, `FILEDOWNLOAD`) are part of the security capability (section 6.2) and are excluded from the general command grant of `operator` and `admin`, because TasmoFleet uses the stored device password for them; HTTP backups do not need it and stay with `admin`. If TasmoFleet grants the security capability separately from the administration (recommendation, section 6.2), this row follows that grant.
 
 **Audit:** TasmoFleet keeps its own audit of approvals (who approved which diff); `admin` may read it. The PMSS audit (before and after state) goes into the log to the central syslog service, access only for operations. PMSS has no audit endpoint.
 
@@ -601,7 +635,7 @@ Template for the DynSec commands: PMSS 6.2 and `testbroker-dynsec/dynsec-setup.t
 12. ~~**Roles in TasmoFleet**~~ ✅ Answered: `security-admin` (D-22).
 13. ~~**Target broker**~~ ✅ Answered: Mosquitto with Dynamic Security, currently no EMQX (D-26).
 14. ~~**Token from TasmoFleet to PMSS**~~ ✅ **Decided (PMSS v0.12):** user token via token exchange (RFC 8693).
-15. ~~**Passwords in TasmoFleet:** Permanently or only until the transfer?~~ ✅ **Decided (D-54):** only until the successful transfer to the device or until the abort; PMSS returns a generated password only once (question 25).
+15. ~~**Passwords in TasmoFleet:** Permanently or only until the transfer?~~ ✅ **Decided (D-54, revised):** permanently, encrypted in TasmoFleet, because Tasmota needs the password for every MQTT file transfer. PMSS returns a generated password only once and does not store it (question 25). The first decision (only until the transfer) is replaced, see section 6.2.
 16. ~~**Upstream interface:** What does the interface in TasmoFleet look like so that it is not PMSS-specific?~~ ✅ **Decided (PMSS v0.13):** TasmoFleet depends on the interface specification "MQTT Security Service API v1"; PMSS is the reference implementation (D-52, section 5.4).
 
 ### Conflicts with the PMSS document (since v0.4)
@@ -683,7 +717,7 @@ Template for the DynSec commands: PMSS 6.2 and `testbroker-dynsec/dynsec-setup.t
 | D-51 | No audit endpoint in PMSS; TasmoFleet keeps the audit of approvals | ✅ Decided (PMSS v0.12) |
 | D-52 | Interface specification "MQTT Security Service API v1" as the basis of the integration: TasmoFleet depends on the specification, PMSS is the reference implementation; in case of deviations, the specification applies | ✅ Decided (PMSS v0.13) |
 | D-53 | GroupTopic, FallbackTopic and discovery of a Tasmota device in a separate role `tf_role_dev_<mac>` (MAC lower case, 12 hex characters, topic in `textname`). The MAC names the role because it is unique and stable; the ACLs use the actual topics, the FallbackTopic from `MqttClient`. TasmoFleet updates the role when `MqttClient` or a GroupTopic changes; no `%c`, because the client ID is not authenticated | ✅ Decided (specification S-7, PMSS v0.13) |
-| D-54 | TasmoFleet does not store MQTT passwords permanently, but only until the successful transfer to the device or until the abort (question 15) | ✅ Decided |
+| D-54 | TasmoFleet stores the MQTT password of a device permanently, **encrypted**, because Tasmota requires it for MQTT file transfers; never in logs, exports or the UI after the initial transfer. PMSS stores nothing (question 15, revised; replaces "only until the transfer") | ✅ Decided |
 | D-55 | PMSS API accepts only tokens of the configured OIDC provider that users use to log in to TasmoFleet; Keycloak and authentik are tested (question 31) | ✅ Decided (specification S-15, PMSS SEC-15) |
 | D-56 | TasmoFleet requests `write` only for `security-admin`, falls back once to `read` if rejected, and evaluates `scope` of the exchanged token | ✅ Decided (specification S-16) |
 | D-57 | Security Manager only with OIDC login in TasmoFleet; tokens via the same public URL as the login | ✅ Decided (specification S-17, PMSS SEC-40) |
@@ -710,7 +744,9 @@ These are collected and will later be submitted as a feature issue to hellwand/t
 - [ ] Distribute the fingerprint of the server certificate to Tasmota devices with TLS (`MqttFingerprint2` before the change, then `MqttFingerprint1`).
 - [ ] Later: issue app certificates (subject `/O=mqtt-apps/CN=<name>`, with an intermediate CA include the chain), key usable only by `security-admin`. Form of the key: question 30. Know blocked subjects and do not assign them again (PMSS SEC-23).
 - [ ] Block devices with an invalid topic: topic starts with `pmss-` or contains `=` or `,` (user name = topic).
-- [ ] Normally let PMSS generate new MQTT passwords; keep them only until the transfer via `Backlog` (D-54).
+- [ ] Normally let PMSS generate new MQTT passwords; transfer them via `Backlog` and store them **encrypted** in the database (D-54). Never write them to logs, exports or the UI after the initial transfer.
+- [ ] Recommended: grant the security capability (approving target states, writing credentials, rotating passwords, MQTT backups with the device password) separately from day-to-day administration, e.g. to a dedicated group with a second factor (sections 6.2 and 7.2, role matrix).
+- [ ] Recommended: controlled password rotation with rollback (section 6.2.1), only after the sequence has been tested.
 - [ ] Compare the target state against `GET /api/v1/export`; show the diff to `security-admin` for approval before applying.
 - [ ] Store the export before applying (backup).
 - [ ] Drift report: show deviations between target and export, including changes made via break-glass.
