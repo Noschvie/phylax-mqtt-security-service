@@ -128,7 +128,7 @@ A successful SUBSCRIBE does not mean that messages may be delivered. Both must b
 | Measurement and metering devices | Required control/status topics | Own measurements |
 | TasmoFleet service | Status, telemetry and response topics | Required command topics |
 | Home Assistant | Released status, telemetry and discovery topics | Released command and discovery topics |
-| MQTT monitor / viewer | Released topics | None |
+| MQTT monitor / viewer | Released topics: `tele/#` and `stat/#` without the file transfer responses (`tf_role_mqtt_viewer`, specification 4.9) | None |
 | Control and automation service | Required sensor and status data | Defined commands |
 | Data service (e.g. forecasts) | Required input data | Own forecast/status data |
 | Gateway to another system | Explicitly configured topics | Explicitly configured topics |
@@ -164,14 +164,14 @@ GroupTopic, FallbackTopic and discovery do not fit the scheme with `%u`.
 
 **GroupTopic1–4:** The profile must allow all GroupTopics that are actually set. From TasmoFleet 0.42.0 all four are read (hellwand/tasmofleet#1005). A device with GroupTopics that have not been read counts as incomplete for profile generation. Publish permissions on a GroupTopic must be treated like `cmnd/+/#`.
 
-**Sensitive responses:** `stat/<topic>/FILEDOWNLOAD` contains backup content. Applications with read permission on `stat/#` are excluded from it by a deny rule. In DynSec: `publishClientReceive` deny on `stat/+/FILEDOWNLOAD` with a higher priority than the allow rule. ✅ Tested with 2.1.2:
+**Sensitive responses:** `stat/<topic>/FILEDOWNLOAD` contains backup content. Applications with read permission on `stat/#` are excluded from it by a deny rule: this applies to Home Assistant and to the read-only viewer `tf_role_mqtt_viewer` (specification 4.9). In DynSec: `publishClientReceive` deny on `stat/+/FILEDOWNLOAD` with a higher priority than the allow rule. ✅ Tested with 2.1.2 (Home Assistant):
 
 ```
 addRoleACL role_homeassistant publishClientReceive stat/# allow
 addRoleACL role_homeassistant publishClientReceive stat/+/FILEDOWNLOAD deny 10
 ```
 
-Without a priority, both rules have priority 0 and the order is undefined. For consistency, the same role also gets `publishClientReceive stat/+/FILEUPLOAD deny 10` (not yet tested; `stat/<topic>/FILEUPLOAD` carries only status, so the value is low). The read-only viewer gets the same two deny rules.
+Without a priority, both rules have priority 0 and the order is undefined. For consistency, Home Assistant and the viewer also get `publishClientReceive stat/+/FILEUPLOAD deny 10` (not yet tested; `stat/<topic>/FILEUPLOAD` carries only status, so the value is low).
 
 **File transfer topics** (Tasmota `xdrv_02_1_mqtt_file.ino`, issue #45): Tasmota requires the device's own MQTT password in the start message of every MQTT file transfer and rejects the transfer otherwise.
 
@@ -471,6 +471,7 @@ Column "Tested": ✅ = tested, result as expected (broker cases with `mqtt-acl-v
 | Application accesses topics that are not released | Denied | |
 | Unknown or disabled client connects (password) | Denied | ✅ (unknown) |
 | Home Assistant receives `stat/+/FILEDOWNLOAD` | Denied | ✅ |
+| MQTT viewer (`tf_role_mqtt_viewer`) receives `stat/+/FILEDOWNLOAD` | Denied | |
 | Existing shared user after phase 0 with current password | Allowed, permissions as before | ✅ (hash taken over) |
 | Existing shared user accesses `$SYS/#` or `$CONTROL/#` | Denied | ✅ |
 | DynSec admin reads payload topics or FILEDOWNLOAD | Denied | ✅ |
