@@ -953,6 +953,44 @@ A profile is a managed role whose name carries the managed role prefix (`managed
 - Without the priority on the deny rules the response contains the warning `deny_priority_not_higher` (section 3.6).
 - A viewer copied from a test setup must carry the deny rules too: a read-only viewer on `stat/#` without the `FILEDOWNLOAD` deny exposes backups. The viewer in `mqtt-acl-verify` reads `stat/#` without it and has to be aligned with this profile.
 
+### 4.10 Profiles: `tf_role_tasmofleet`
+
+The role of the TasmoFleet application itself (fleet manager) is ✅ defined as follows (issue #43, confirmed against TasmoFleet's `docs/mqtt-broker-acl.md`). The same remark on the prefix as in section 4.9 applies.
+
+| ACL type | Topic | Allow | Priority |
+|---|---|---|---|
+| `publishClientSend` | `cmnd/#` | yes | 0 |
+| `subscribePattern` | `stat/#` | yes | 0 |
+| `publishClientReceive` | `stat/#` | yes | 0 |
+| `subscribePattern` | `tele/#` | yes | 0 |
+| `publishClientReceive` | `tele/#` | yes | 0 |
+| `subscribePattern` | `tasmota/discovery/+/config` | yes | 0 |
+| `publishClientReceive` | `tasmota/discovery/+/config` | yes | 0 |
+
+```json
+{
+  "rolename": "tf_role_tasmofleet",
+  "textname": "TasmoFleet application",
+  "acls": [
+    { "acltype": "publishClientSend",    "topic": "cmnd/#",                     "allow": true },
+    { "acltype": "subscribePattern",     "topic": "stat/#",                     "allow": true },
+    { "acltype": "publishClientReceive", "topic": "stat/#",                     "allow": true },
+    { "acltype": "subscribePattern",     "topic": "tele/#",                     "allow": true },
+    { "acltype": "publishClientReceive", "topic": "tele/#",                     "allow": true },
+    { "acltype": "subscribePattern",     "topic": "tasmota/discovery/+/config", "allow": true },
+    { "acltype": "publishClientReceive", "topic": "tasmota/discovery/+/config", "allow": true }
+  ]
+}
+```
+
+- **Send only on `cmnd/#`:** the role has `publishClientSend` but no `subscribePattern` or `publishClientReceive` on `cmnd/#`. This keeps the invariant of overview 4 (no managed role receives `cmnd/#`, so no `cmnd_receive_exposed` warning) and covers device, group and fallback topics. Full `cmnd/#` instead of single commands is an intentional exception for the fleet manager (upgrade, backup, restart); it is equivalent to full control over the devices (overview 3.2).
+- **File transfer responses:** `stat/#` includes `stat/<topic>/FILEDOWNLOAD`. TasmoFleet needs it for MQTT backups, so this role is the only managed role that receives it for all devices. It carries **no** deny rule on `stat/+/FILEDOWNLOAD`, and no separate allow rule is needed.
+- **Discovery:** only `tasmota/discovery/+/config` is released; `…/sensors` is not required. Mosquitto checks the subscription filter itself against the ACL: TasmoFleet must subscribe to exactly `tasmota/discovery/+/config` (it does, `discoveryFilter` in `internal/mqttbus/topic.go`). A subscription to `tasmota/discovery/#` would be rejected completely.
+- **Default FullTopic:** the filters assume the default FullTopic `%prefix%/%topic%/`. With a custom FullTopic or prefixes the filters change accordingly.
+- **Password client:** TasmoFleet connects as a password client, preferably via 8883 (TLS + password) once that listener is available. A switch to a certificate client later changes only the client, not the role (the role has no `%u` filters). `disable`/`enable` of a client is password-client only.
+- The role does not grant access to `$CONTROL/#` or `$SYS/#`; managing DynSec is the task of the security-admin, not of this role.
+- The test broker role in `mqtt-acl-verify` lacks the discovery rules and has to be aligned with this profile.
+
 ## 5. Procedure: switching a Tasmota device over to its own credentials
 
 ```
