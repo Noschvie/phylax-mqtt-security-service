@@ -91,8 +91,9 @@ Production images are built only by [`.github/workflows/release.yml`](.github/wo
 There is no `latest` tag. A release:
 
 ```sh
-git tag -a v0.1.0 -m "v0.1.0"
-git push origin v0.1.0
+git checkout main && git pull
+git tag -a v0.2.0 -m "v0.2.0"
+git push origin v0.2.0
 ```
 
 The job summary shows the digest. Production pins it, so a weekly rebuild changes the running image only after a deliberate update:
@@ -100,7 +101,7 @@ The job summary shows the digest. Production pins it, so a weekly rebuild change
 ```yaml
 services:
   phylax-mqtt-security-service:
-    image: ghcr.io/noschvie/phylax-mqtt-security-service:v0.1.0@sha256:…
+    image: ghcr.io/noschvie/phylax-mqtt-security-service:v0.2.0@sha256:…
 ```
 
 The images carry OCI labels (source, revision, version, license), an SBOM and provenance.
