@@ -885,6 +885,7 @@ Content-Type: application/json
     { "acltype": "subscribePattern",     "topic": "stat/#",              "allow": true },
     { "acltype": "publishClientReceive", "topic": "stat/#",              "allow": true },
     { "acltype": "publishClientReceive", "topic": "stat/+/FILEDOWNLOAD", "allow": false, "priority": 10 },
+    { "acltype": "publishClientReceive", "topic": "stat/+/FILEUPLOAD",   "allow": false, "priority": 10 },
     { "acltype": "subscribePattern",     "topic": "tele/#",              "allow": true },
     { "acltype": "publishClientReceive", "topic": "tele/#",              "allow": true }
   ]
@@ -904,6 +905,7 @@ Content-Type: application/json; charset=utf-8
   "acls": [
     { "acltype": "publishClientReceive", "topic": "stat/#",              "allow": true,  "priority": 0 },
     { "acltype": "publishClientReceive", "topic": "stat/+/FILEDOWNLOAD", "allow": false, "priority": 10 },
+    { "acltype": "publishClientReceive", "topic": "stat/+/FILEUPLOAD",   "allow": false, "priority": 10 },
     { "acltype": "publishClientReceive", "topic": "tele/#",              "allow": true,  "priority": 0 },
     { "acltype": "subscribePattern",     "topic": "stat/#",              "allow": true,  "priority": 0 },
     { "acltype": "subscribePattern",     "topic": "tele/#",              "allow": true,  "priority": 0 }
@@ -919,7 +921,7 @@ With `"priority": 0` on the FILEDOWNLOAD rule, the response would also be `200`,
 
 ### 4.9 Profiles: `tf_role_mqtt_viewer`
 
-A profile is a managed role (prefix and marker as in section 4.1) that TasmoFleet creates with `POST /api/v1/roles` and assigns to clients (section 4.6). The role of the read-only viewer, e.g. an MQTT monitor or a dashboard, is ✅ defined as follows (issue #44):
+A profile is a managed role whose name carries the managed role prefix (`managed.rolePrefix`, section 4.1). TasmoFleet creates it with `POST /api/v1/roles` and assigns it to clients (section 4.6). The profile names in this specification use the default prefix `tf_`; with another configured prefix, TasmoFleet replaces `tf_` by `managed.rolePrefix` read from `GET /api/v1/info`, because `POST /api/v1/roles` rejects names without it. The role of the read-only viewer, e.g. an MQTT monitor or a dashboard, is ✅ defined as follows (issue #44):
 
 | ACL type | Topic | Allow | Priority |
 |---|---|---|---|
