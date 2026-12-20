@@ -152,3 +152,26 @@ func TestDenyWarnings(t *testing.T) {
 		t.Error("no warnings must be [] not null")
 	}
 }
+
+func TestExposureWarnings(t *testing.T) {
+	rx := func(topic string) ACL { return ACL{"publishClientReceive", topic, true, 0} }
+	for _, topic := range []string{"cmnd/#", "#", "cmnd/+/#", "cmnd/+/FILEUPLOAD", "+/+/FILEDOWNLOAD"} {
+		w := ExposureWarnings([]ACL{{"publishClientReceive", "tele/#", true, 0}, rx(topic)}, "/acls")
+		if len(w) != 1 || w[0].Pointer != "/acls/1" || w[0].Code != "cmnd_receive_exposed" {
+			t.Errorf("%s: %+v", topic, w)
+		}
+	}
+	ok := []ACL{
+		rx("cmnd/%u/#"), rx("cmnd/tasmotas/#"), rx("cmnd/DVES_345678_fb/#"), rx("stat/#"), rx("cmnd/+/POWER"),
+		{"publishClientSend", "cmnd/#", true, 0},
+		{"subscribePattern", "cmnd/#", true, 0},
+		{"publishClientReceive", "cmnd/#", false, 10},
+	}
+	if w := ExposureWarnings(ok, "/acls"); w == nil || len(w) != 0 {
+		t.Errorf("%+v", w)
+	}
+	both := []ACL{rx("cmnd/#"), {"publishClientReceive", "cmnd/+/FILEUPLOAD", false, 0}}
+	if w := ACLWarnings(both, "/acls"); len(w) != 2 || w[0].Pointer != "/acls/0" || w[1].Code != "deny_priority_not_higher" {
+		t.Errorf("not ordered by position: %+v", w)
+	}
+}

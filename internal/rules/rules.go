@@ -178,6 +178,22 @@ func CheckTopicFilter(topic string) string {
 	return ""
 }
 
+// filterMatches reports whether topic matches the MQTT topic filter.
+func filterMatches(filter, topic string) bool {
+	lf, lt := strings.Split(filter, "/"), strings.Split(topic, "/")
+	for i, f := range lf {
+		switch {
+		case f == "#":
+			return true
+		case i >= len(lt):
+			return false
+		case f != "+" && f != lt[i]:
+			return false
+		}
+	}
+	return len(lf) == len(lt)
+}
+
 // FiltersOverlap reports whether some topic matches both filters.
 func FiltersOverlap(a, b string) bool {
 	la, lb := strings.Split(a, "/"), strings.Split(b, "/")

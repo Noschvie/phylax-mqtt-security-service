@@ -340,7 +340,7 @@ TasmoFleet handles at least: `401` (exchange token again), `403` (do not offer t
 
 ✅ S-12
 
-Responses to modifying calls with a body can contain a field `warnings` (list with `code`, `pointer`, `detail`; empty as `[]`). A warning does not prevent the change. So far there is one case (✅ PMSS 7.3): a deny rule without a higher priority than an allow rule of the same type in the same role.
+Responses to modifying calls with a body can contain a field `warnings` (list with `code`, `pointer`, `detail`; empty as `[]`). A warning does not prevent the change. So far there are two cases (✅ PMSS 7.3): a deny rule without a higher priority than an allow rule of the same type in the same role (`deny_priority_not_higher`), and an allow rule `publishClientReceive` on `cmnd/#` or on a filter that matches `cmnd/<any topic>/FILEUPLOAD` or `FILEDOWNLOAD` (`cmnd_receive_exposed`): Tasmota sends the device MQTT password in clear text on these topics (overview 4). Filters that reach only one device (`cmnd/%u/#`, `cmnd/<GroupTopic>/#`) give no warning.
 
 ```json
 "warnings": [

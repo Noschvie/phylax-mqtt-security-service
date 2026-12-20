@@ -1425,7 +1425,10 @@ transfers it to the device and discards it afterwards (Overview question 15).
 If a deny rule does not have a higher priority than an allow rule
 of the same type in the same role, the response includes
 a warning: at equal priority, the order is not
-defined (Overview 4, FILEDOWNLOAD). Role assignment to clients
+defined (Overview 4, FILEDOWNLOAD). An allow rule `publishClientReceive`
+on `cmnd/#` or on a filter that matches `cmnd/<any topic>/FILEUPLOAD`
+or `FILEDOWNLOAD` also produces a warning (`cmnd_receive_exposed`), because
+these commands carry the device password (Overview 4, invariant). Role assignment to clients
 and groups optionally accepts a `priority` (DynSec default −1).
 
 **Create role with ACLs (`POST /api/v1/roles`, Specification S-6):**
@@ -1526,8 +1529,8 @@ service sets `WWW-Authenticate` according to RFC 6750.
 **Formats (Specification 3.1, S-12):** Timestamps use RFC 3339 in
 UTC. Path parameters are URL-encoded (`CN%3Dhomeassistant%2CO%3Dmqtt-apps`);
 the service decodes them with `r.PathValue`. Responses to modifying
-requests with a body contain `warnings` (the only case so far:
-a deny rule without higher priority). A provided password is not
+requests with a body contain `warnings` (two cases so far:
+a deny rule without higher priority, and a receive rule on `cmnd/#`). A provided password is not
 included in the response (`"passwordGenerated": false`).
 
 Not part of v1 and still available only through `mosquitto_ctrl` (break-glass,
@@ -2237,6 +2240,9 @@ Additional integration test cases:
     `role_legacy` in the test).
 -   [ ] A deny rule without higher priority than an allow rule of the same
     type produces a warning.
+-   [ ] An allow rule `publishClientReceive` on `cmnd/#` or on
+    `cmnd/+/FILEUPLOAD|FILEDOWNLOAD` produces the warning
+    `cmnd_receive_exposed`; `cmnd/%u/#` does not.
 
 Broker connection test cases (A-9, Section 7.2):
 

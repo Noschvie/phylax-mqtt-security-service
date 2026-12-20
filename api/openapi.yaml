@@ -1166,7 +1166,7 @@ components:
         properties:
           code:
             type: string
-            examples: [deny_priority_not_higher]
+            examples: [deny_priority_not_higher, cmnd_receive_exposed]
           pointer: { type: string, description: JSON Pointer (RFC 6901) }
           detail: { type: string }
     ClientChange:
