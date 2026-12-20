@@ -982,7 +982,7 @@ Proposed future roles (managed, with prefix):
 -   `tf_role_tasmota`
 -   `tf_role_amsreader`
 -   `tf_role_smart_irrigation`
--   `tf_role_mqtt_viewer`
+-   `tf_role_mqtt_viewer` (read-only, defined in Specification 4.9)
 
 > **Decision – role per Tasmota device (Specification S-7)**
 > GroupTopic, FallbackTopic, and Discovery do not fit in a profile with

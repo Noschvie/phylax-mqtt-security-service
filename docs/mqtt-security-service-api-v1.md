@@ -555,6 +555,7 @@ Cache-Control: no-store
       "acls": [
         { "acltype": "publishClientReceive", "topic": "stat/#",               "allow": true,  "priority": 0 },
         { "acltype": "publishClientReceive", "topic": "stat/+/FILEDOWNLOAD",  "allow": false, "priority": 10 },
+        { "acltype": "publishClientReceive", "topic": "stat/+/FILEUPLOAD",    "allow": false, "priority": 10 },
         { "acltype": "publishClientReceive", "topic": "tele/#",               "allow": true,  "priority": 0 },
         { "acltype": "publishClientSend",    "topic": "cmnd/wz-steckdose-tv/POWER", "allow": true, "priority": 0 },
         { "acltype": "subscribePattern",     "topic": "stat/#",               "allow": true,  "priority": 0 },
@@ -915,6 +916,40 @@ Content-Type: application/json; charset=utf-8
 With `"priority": 0` on the FILEDOWNLOAD rule, the response would also be `200`, but with the warning `deny_priority_not_higher` (section 3.6).
 
 **Errors:** missing `allow`, unknown `acltype`, duplicate combination of `acltype` + `topic` → `422`, before a command goes to the broker ✅. Outdated `If-Match` → `412` ✅. Deviation when reading back → `500 readback_mismatch` ✅. No response from the broker and state cannot be determined → `504 broker_timeout` (section 3.7) ✅ S-13.
+
+### 4.9 Profiles: `tf_role_mqtt_viewer`
+
+A profile is a managed role (prefix and marker as in section 4.1) that TasmoFleet creates with `POST /api/v1/roles` and assigns to clients (section 4.6). The role of the read-only viewer, e.g. an MQTT monitor or a dashboard, is ✅ defined as follows (issue #44):
+
+| ACL type | Topic | Allow | Priority |
+|---|---|---|---|
+| `subscribePattern` | `tele/#` | yes | 0 |
+| `subscribePattern` | `stat/#` | yes | 0 |
+| `publishClientReceive` | `tele/#` | yes | 0 |
+| `publishClientReceive` | `stat/#` | yes | 0 |
+| `publishClientReceive` | `stat/+/FILEDOWNLOAD` | no | 10 |
+| `publishClientReceive` | `stat/+/FILEUPLOAD` | no | 10 |
+
+```json
+{
+  "rolename": "tf_role_mqtt_viewer",
+  "textname": "MQTT viewer",
+  "acls": [
+    { "acltype": "publishClientReceive", "topic": "stat/#",               "allow": true,  "priority": 0 },
+    { "acltype": "publishClientReceive", "topic": "stat/+/FILEDOWNLOAD",  "allow": false, "priority": 10 },
+    { "acltype": "publishClientReceive", "topic": "stat/+/FILEUPLOAD",    "allow": false, "priority": 10 },
+    { "acltype": "publishClientReceive", "topic": "tele/#",               "allow": true,  "priority": 0 },
+    { "acltype": "subscribePattern",     "topic": "stat/#",               "allow": true,  "priority": 0 },
+    { "acltype": "subscribePattern",     "topic": "tele/#",               "allow": true,  "priority": 0 }
+  ]
+}
+```
+
+- There is **no** `publishClientSend`: the viewer cannot publish.
+- `stat/+/FILEDOWNLOAD` contains backup content and is denied with a higher priority than the allow rule (overview 4). `stat/+/FILEUPLOAD` carries only status; it is denied for consistency with Home Assistant (issue #45).
+- The viewer receives no `cmnd/#` (overview 4, invariant) and no discovery topics.
+- Without the priority on the deny rules the response contains the warning `deny_priority_not_higher` (section 3.6).
+- A viewer copied from a test setup must carry the deny rules too: a read-only viewer on `stat/#` without the `FILEDOWNLOAD` deny exposes backups. The viewer in `mqtt-acl-verify` reads `stat/#` without it and has to be aligned with this profile.
 
 ## 5. Procedure: switching a Tasmota device over to its own credentials
 
