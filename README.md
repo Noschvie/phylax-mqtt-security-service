@@ -90,7 +90,7 @@ Production images are built only by [`.github/workflows/release.yml`](.github/wo
 
 There is no `latest` tag. Development happens on `development`; `main` always holds the state of the newest release. A release:
 
-1. Open a pull request `development` → `main`; CI and the integration tests run on it. Merge it as a merge commit (no squash), so that `main` and `development` keep the same history.
+1. Open a pull request `development` → `main`; CI and the integration tests run on it. Merge it as a merge commit (no squash), so that all commits of `development` stay in the history of `main` unchanged.
 2. Tag the merge commit on `main` and push the tag:
 
 ```sh

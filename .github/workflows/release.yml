@@ -27,6 +27,8 @@ on:
 permissions:
   contents: read
 
+# Scheduled runs use the default branch (development), so pushes and weekly
+# rebuilds of edge share one group and cannot overtake each other.
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
