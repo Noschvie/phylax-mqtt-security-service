@@ -111,9 +111,9 @@ TasmoFleet only knows connections 1, 2, 4 and 6. Whether PMSS or another impleme
 - A **role or group** is managed if its name starts with the managed prefix (a new name must continue after it, `tf_` alone is refused). A **client** is managed if `textdescription` equals the managed marker exactly. Roles and groups carry no marker, clients carry no prefix (the user name is the Tasmota topic, so `%u` works).
 - Only managed objects are in the export (4.2) and can be changed. Everything else is **read-only for the API**, not invisible: it can be read by name, a change gets `403 not_managed`, and it is never touched (✅ D-39). This includes the bootstrap objects (`legacy-shared-user`, `role_legacy`, the admins, a health check user), which are unmanaged by design.
 - **Defaults:** prefix `tf_` for roles and groups, marker `managed-by: pmss`.
-- **Allowed characters:** a prefix has 1 to 32 characters from `A–Z a–z 0–9 . _ -`. A marker has 1 to 256 bytes of UTF-8 without control characters or line breaks. A prefix must not overlap the reserved names (`pmss-*` for clients, `role_security_manager`).
-- **Per deployment and fixed:** prefix and marker are set once per installation and never changed afterwards. Changing them orphans all managed objects: they stay in the broker, but are no longer managed (not in the export, `403 not_managed` on changes). The service checks the allowed characters at start-up and refuses to start with other values.
-- **`GET /api/v1/info` reports the effective values** (`managed`, section 4.1). Clients **must not** hard-code them but read them from `/info`. All names in this specification use the default prefix `tf_`; with another prefix, `tf_` is replaced by the configured one.
+- **Allowed characters:** a prefix has 1 to 32 characters from `A–Z a–z 0–9 . _ -`. A marker has 1 to 256 bytes of UTF-8 without control characters or line breaks (including U+2028 and U+2029). Prefix and marker must not start or end with white space; the service refuses to start with such values instead of trimming them. A prefix must not overlap the reserved names (`pmss-*` for clients, `role_security_manager`).
+- **Per deployment and fixed:** prefix and marker are set once per installation and never changed afterwards. Changing a value orphans the objects that it identifies: a changed role prefix affects the managed roles, a changed group prefix the groups, a changed marker the clients. These objects stay in the broker, but are no longer managed (not in the export, `403 not_managed` on changes). The service checks the allowed characters at start-up and refuses to start with other values.
+- **`GET /api/v1/info` reports the effective values** (`managed`, section 4.1). Clients **must not** hard-code them but read them from `/info`. All names in this specification use the default prefix `tf_`; with other values, `tf_` in role names is replaced by `managed.rolePrefix` and `tf_` in group names by `managed.groupPrefix`, which may differ.
 
 **Names and profiles**
 
@@ -1086,15 +1086,15 @@ A controlled, automated password change is recommended. Once it works reliably w
 **Order of steps:**
 
 1. **Prepare.** The service runs against the broker with its admin identity (`role_security_manager`, overview 5.2) and answers `GET /api/v1/info` and `GET /api/v1/export` with a `read` token. TasmoFleet runs in OIDC mode (section 2.2).
-2. **Freeze.** TasmoFleet stops writing in path 1. From here no change goes to the broker, neither directly nor via the service.
-3. **Check.** TasmoFleet does the compatibility check above, reads `GET /api/v1/export` and compares it with its target state like a drift report (section 6). Unexplained differences are resolved first, still in path 1, and the check starts again.
+2. **Check.** TasmoFleet does the compatibility check above, reads `GET /api/v1/export` and compares it with its target state like a drift report (section 6). Unexplained differences are resolved first, still in path 1 (normal operation), and the check starts again.
+3. **Freeze.** TasmoFleet stops writing in path 1. From here no change goes to the broker, neither directly nor via the service. TasmoFleet reads the export once more; it must equal the state that passed the check.
 4. **Remove the DynSec admin of TasmoFleet.** The service expects to be the only DynSec admin. Using break-glass (not TasmoFleet itself), the role of TasmoFleet's admin client loses its ACLs on `$CONTROL/dynamic-security/#`, or the client is deleted. Document the old definition beforehand (needed for the rollback). TasmoFleet continues as a normal MQTT client with `tf_role_tasmofleet` (section 4.10); this client has to be separate from the admin client. Check: the former admin client can no longer publish on `$CONTROL/dynamic-security/#`.
 5. **Switch.** TasmoFleet writes only through the service from now on (section 5, token exchange, approval). The first change is the diff of a drift report that is empty or has been approved.
 6. **Verify.** Export before and after a harmless change shows exactly that change; the audit of approvals in TasmoFleet contains it (D-51).
 
 **Rollback:**
 
-- **Before step 4**, nothing has been changed (steps 1 to 3 only read): abort and continue in path 1.
+- **Before step 4**, the only changes at the broker were normal path-1 operation (reconciling differences in step 2): abort, lift the freeze and continue in path 1.
 - **After step 4**, break-glass restores the old admin definition of TasmoFleet and TasmoFleet continues in path 1. The objects need no conversion because both paths use the same conventions, and changes made through the service in the meantime are in the broker as usual. Path 1 and the service **never write at the same time**: before rolling back, stop writing through the service.
 - The old definition of the admin client is kept until step 6 has succeeded, and is then deleted.
 

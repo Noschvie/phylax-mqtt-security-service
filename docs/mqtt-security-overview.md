@@ -2,8 +2,8 @@
 ## Architecture Overview – Draft for Review
 
 **Status:** Draft – for technical review  
-**Version:** 1.1  
-**Date:** 9 December 2026  
+**Version:** 1.2  
+**Date:** 20 December 2026  
 **Detail document:** `phylax-mqtt-security-service-design` (current version)  
 **Interface specification:** `mqtt-security-service-api-v1` ("MQTT Security Service API v1", current version)  
 **Identity provider:** OIDC provider with token exchange; tested with Keycloak 26.8.2 and authentik 2026.8.6, at least Keycloak 26.2 or authentik 2026.8.3
@@ -97,7 +97,7 @@ Client ID and user name are not the same. Dynamic Security distinguishes the use
 - `pmss-*` is reserved for the admin identities and their successors (`pmss-admin-2` etc.).
 - Tasmota topics must not start with `pmss-` and must not contain `=` or `,`; TasmoFleet blocks devices with an invalid topic.
 
-**Managed objects** (D-14, question 24): Roles and groups managed by PMSS carry the prefix `tf_` (e.g. `tf_role_tasmota`). Clients keep their name and are marked with `managed-by: pmss` in `textdescription`. PMSS only changes managed objects; anything created with `mosquitto_ctrl` stays protected. Prefix and marker are fixed per deployment and never changed afterwards (D-58); the specification defines them as a normative convention (API spec 1.2).
+**Managed objects** (D-14, question 24): Roles and groups managed by PMSS carry the role or group prefix (default `tf_`, e.g. `tf_role_tasmota`; the values are in `managed.rolePrefix` and `managed.groupPrefix` of `GET /api/v1/info`). Clients keep their name and are marked with `managed-by: pmss` in `textdescription`. PMSS only changes managed objects; anything created with `mosquitto_ctrl` stays protected. The prefixes and the marker are fixed per deployment and never changed afterwards (D-58); the specification defines them as a normative convention (API spec 1.2).
 
 ## 3. Functional permission model
 
@@ -146,7 +146,7 @@ The basis is `docs/mqtt-broker-acl.md` in the TasmoFleet repository. The rules m
 
 **Convention:** The MQTT user name of a Tasmota device equals its Tasmota `Topic`. A generic profile with `%u` is therefore sufficient. ✅ Decided (D-15); the user name therefore gets no prefix.
 
-DynSec only replaces `%u` and `%c` from Mosquitto **2.1**. In 2.0.x, ACL topics are compared literally, so `cmnd/%u/#` never matches. With 2.1.2 the profile works (role `role_tasmota`, group `group_tasmota`). ✅ Tested.
+DynSec only replaces `%u` and `%c` from Mosquitto **2.1**. In 2.0.x, ACL topics are compared literally, so `cmnd/%u/#` never matches. With 2.1.2 the profile works (tested with the roles `role_tasmota` and `group_tasmota`; as managed objects they are named `tf_role_tasmota` and `tf_group_tasmota`, specification 1.2). ✅ Tested.
 
 | Direction | Topic | Note |
 |---|---|---|
@@ -167,8 +167,8 @@ GroupTopic, FallbackTopic and discovery do not fit the scheme with `%u`.
 **Sensitive responses:** `stat/<topic>/FILEDOWNLOAD` contains backup content. Applications with read permission on `stat/#` are excluded from it by a deny rule: this applies to Home Assistant and to the read-only viewer `tf_role_mqtt_viewer` (specification 4.9). Among the managed application profiles, the only exception is the fleet manager `tf_role_tasmofleet` (specification 4.10), which needs the response for MQTT backups. The legacy role is a separate case (see below). In DynSec: `publishClientReceive` deny on `stat/+/FILEDOWNLOAD` with a higher priority than the allow rule. ✅ Tested with 2.1.2 (Home Assistant):
 
 ```
-addRoleACL role_homeassistant publishClientReceive stat/# allow
-addRoleACL role_homeassistant publishClientReceive stat/+/FILEDOWNLOAD deny 10
+addRoleACL tf_role_homeassistant publishClientReceive stat/# allow
+addRoleACL tf_role_homeassistant publishClientReceive stat/+/FILEDOWNLOAD deny 10
 ```
 
 Without a priority, both rules have priority 0 and the order is undefined. For consistency, Home Assistant and the viewer also get `publishClientReceive stat/+/FILEUPLOAD deny 10` (not yet tested; `stat/<topic>/FILEUPLOAD` carries only status, so the value is low).

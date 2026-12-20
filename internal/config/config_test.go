@@ -182,7 +182,10 @@ func TestLoadManagedAndLimits(t *testing.T) {
 		"prefix with topic level":   {EnvGroupPrefix: "x/"},
 		"prefix too long":           {EnvRolePrefix: strings.Repeat("a", 33)},
 		"marker with line break":    {EnvClientMarker: "managed-by: pmss\nx"},
-		"marker too long":           {EnvClientMarker: strings.Repeat("m", 257)},
+		"marker with U+2028":        {EnvClientMarker: "managed-by: pmss\u2028x"},
+	"marker with edge space":    {EnvClientMarker: " managed-by: pmss"},
+	"prefix with edge space":    {EnvRolePrefix: "x_ "},
+	"marker too long":           {EnvClientMarker: strings.Repeat("m", 257)},
 		"marker not UTF-8":          {EnvClientMarker: "managed-by: \xff"},
 	} {
 		if _, err := Load(env(e)); err == nil {

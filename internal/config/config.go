@@ -305,6 +305,9 @@ func Load(getenv func(string) string) (Config, error) {
 		{EnvRolePrefix, cfg.Managed.RolePrefix},
 		{EnvGroupPrefix, cfg.Managed.GroupPrefix},
 	} {
+		if getenv(p.env) != get(p.env) {
+			errs = append(errs, fmt.Errorf("%s: leading or trailing whitespace is not allowed", p.env))
+		}
 		if strings.HasPrefix(p.val, "pmss-") || strings.HasPrefix("pmss-", p.val) ||
 			strings.HasPrefix("role_security_manager", p.val) {
 			errs = append(errs, fmt.Errorf("%s: %q overlaps the reserved names pmss-* and role_security_manager", p.env, p.val))
@@ -312,6 +315,9 @@ func Load(getenv func(string) string) (Config, error) {
 		if msg := checkPrefix(p.val); msg != "" {
 			errs = append(errs, fmt.Errorf("%s: %s", p.env, msg))
 		}
+	}
+	if getenv(EnvClientMarker) != get(EnvClientMarker) {
+		errs = append(errs, fmt.Errorf("%s: leading or trailing whitespace is not allowed", EnvClientMarker))
 	}
 	if msg := checkMarker(cfg.Managed.ClientMarker); msg != "" {
 		errs = append(errs, fmt.Errorf("%s: %s", EnvClientMarker, msg))
@@ -357,16 +363,15 @@ func checkPrefix(s string) string {
 
 // checkMarker returns "" or why the textdescription of managed clients is
 // not allowed. It is compared as a whole, so it must survive the round trip
-// through DynSec unchanged (Load already trims the value).
+// through DynSec unchanged (Load rejects surrounding whitespace).
 func checkMarker(s string) string {
 	switch {
 	case s == "" || len(s) > maxMarkerBytes:
 		return fmt.Sprintf("1 to %d bytes required", maxMarkerBytes)
 	case !utf8.ValidString(s):
 		return "not valid UTF-8"
-	case strings.IndexFunc(s, unicode.IsControl) >= 0:
+	case strings.IndexFunc(s, func(r rune) bool { return unicode.IsControl(r) || r == 0x2028 || r == 0x2029 }) >= 0:
 		return "must not contain control characters or line breaks"
-
 	}
 	return ""
 }

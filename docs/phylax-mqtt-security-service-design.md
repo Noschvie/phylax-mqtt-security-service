@@ -968,13 +968,13 @@ Usernames:
 >   a marker or prefix and are changed only through break-glass
 >   and deleted during cleanup (Section 9, Phase 7).
 
-Anything created with `mosquitto_ctrl` is therefore automatically protected from
-the Security Service. The prefix and marker are configurable in the service
+Anything created with `mosquitto_ctrl` that does not follow the convention (no prefix, no marker) is therefore automatically protected from
+the Security Service. Objects that do follow it count as managed from the first request; this is intended and is how objects of direct DynSec management are adopted. The prefix and marker are configurable in the service
 (environment variables), so the interface is not tied to
 TasmoFleet (Overview question 16). They are fixed per deployment: changing
-them orphans all managed objects. At start-up the service checks the values
+a value orphans the objects it identifies (roles, groups or clients). At start-up the service checks the values
 (prefix 1 to 32 characters from `A-Za-z0-9._-`, marker 1 to 256 bytes of UTF-8
-without control characters) and refuses to start with others (D-58, API spec
+without control characters or line breaks; no surrounding white space; a prefix must also not overlap the reserved names `pmss-*` and `role_security_manager`) and refuses to start with others (D-58, API spec
 1.2). The API specification defines the convention normatively; adopting
 objects of direct DynSec management needs no import, only matching values.
 
