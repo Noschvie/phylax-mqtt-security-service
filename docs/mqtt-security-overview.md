@@ -164,7 +164,7 @@ GroupTopic, FallbackTopic and discovery do not fit the scheme with `%u`.
 
 **GroupTopic1–4:** The profile must allow all GroupTopics that are actually set. From TasmoFleet 0.42.0 all four are read (hellwand/tasmofleet#1005). A device with GroupTopics that have not been read counts as incomplete for profile generation. Publish permissions on a GroupTopic must be treated like `cmnd/+/#`.
 
-**Sensitive responses:** `stat/<topic>/FILEDOWNLOAD` contains backup content. Applications with read permission on `stat/#` are excluded from it by a deny rule: this applies to Home Assistant and to the read-only viewer `tf_role_mqtt_viewer` (specification 4.9). The only exception is the fleet manager `tf_role_tasmofleet` (specification 4.10), which needs the response for MQTT backups. In DynSec: `publishClientReceive` deny on `stat/+/FILEDOWNLOAD` with a higher priority than the allow rule. ✅ Tested with 2.1.2 (Home Assistant):
+**Sensitive responses:** `stat/<topic>/FILEDOWNLOAD` contains backup content. Applications with read permission on `stat/#` are excluded from it by a deny rule: this applies to Home Assistant and to the read-only viewer `tf_role_mqtt_viewer` (specification 4.9). Among the managed application profiles, the only exception is the fleet manager `tf_role_tasmofleet` (specification 4.10), which needs the response for MQTT backups. The legacy role is a separate case (see below). In DynSec: `publishClientReceive` deny on `stat/+/FILEDOWNLOAD` with a higher priority than the allow rule. ✅ Tested with 2.1.2 (Home Assistant):
 
 ```
 addRoleACL role_homeassistant publishClientReceive stat/# allow
