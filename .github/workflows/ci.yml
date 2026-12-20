@@ -2,7 +2,7 @@ name: CI
 
 on:
   pull_request:
-  # main, tags and the weekly rebuild run this workflow from release.yml
+  # development, tags and the weekly rebuild run this workflow from release.yml
   # before the image is pushed.
   workflow_call:
     inputs:
