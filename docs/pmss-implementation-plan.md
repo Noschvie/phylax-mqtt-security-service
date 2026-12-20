@@ -25,7 +25,7 @@ flowchart LR
 | 4 | Authentication | ✅ | [#5](https://github.com/Noschvie/phylax-mqtt-security-service/pull/5) |
 | 5 | Write path | ✅ | [#6](https://github.com/Noschvie/phylax-mqtt-security-service/pull/6), extras [#7](https://github.com/Noschvie/phylax-mqtt-security-service/pull/7) |
 | 6 | Integration tests | ✅ | [#8](https://github.com/Noschvie/phylax-mqtt-security-service/pull/8) |
-| 7 | Release & operation | ✅ release, ⏳ operation | [#9](https://github.com/Noschvie/phylax-mqtt-security-service/pull/9), tag `v0.1.0` |
+| 7 | Release & operation | ✅ release, ⏳ operation | [#9](https://github.com/Noschvie/phylax-mqtt-security-service/pull/9), tags `v0.1.0`, `v0.2.0` |
 
 ## Steps
 
