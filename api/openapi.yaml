@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # Machine-readable form of the interface specification
-# "MQTT Security Service API v1" (v1.1). The Markdown specification is
+# "MQTT Security Service API v1" (v1.2). The Markdown specification is
 # normative; a contradiction between the two is an error in this file.
 #
 # Operations tagged "pmss-extra" (x-pmss-extra: true) are additions of the
@@ -12,11 +12,11 @@ openapi: 3.2.1
 
 info:
   title: MQTT Security Service API
-  version: "1.1"
+  version: "1.2"
   summary: REST API for Mosquitto Dynamic Security clients, groups, roles and ACLs.
   description: |
     Interface between TasmoFleet and an external MQTT Security Service
-    (specification "MQTT Security Service API v1", v1.1). The Phylax
+    (specification "MQTT Security Service API v1", v1.2). The Phylax
     MQTT Security Service (PMSS) is the reference implementation.
 
     **Normative source** is the Markdown specification. This file describes
@@ -41,7 +41,7 @@ info:
   license:
     name: AGPL-3.0-or-later
     identifier: AGPL-3.0-or-later
-  x-specification-version: "1.1"
+  x-specification-version: "1.2"
 
 servers:
   - url: https://pmss.example.org
@@ -1239,9 +1239,20 @@ components:
           type: object
           required: [rolePrefix, groupPrefix, clientMarker]
           properties:
-            rolePrefix: { type: string, examples: [tf_] }
-            groupPrefix: { type: string, examples: [tf_] }
-            clientMarker: { type: string, examples: ["managed-by: pmss"] }
+            rolePrefix:
+              type: string
+              examples: [tf_]
+              description: Prefix of managed roles; fixed per deployment (spec 1.2).
+            groupPrefix:
+              type: string
+              examples: [tf_]
+              description: Prefix of managed groups; fixed per deployment (spec 1.2).
+            clientMarker:
+              type: string
+              examples: ["managed-by: pmss"]
+              description: >-
+                `textdescription` of managed clients, compared as a whole;
+                fixed per deployment (spec 1.2).
         passwordPolicy:
           type: object
           required: [length, alphabet]

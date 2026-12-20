@@ -2,8 +2,8 @@
 ## Interface specification between TasmoFleet and an external MQTT Security Service
 
 **Status:** For review by the TasmoFleet maintainers  
-**Version:** 1.1  
-**Date:** 9 December 2026  
+**Version:** 1.2  
+**Date:** 20 December 2026  
 **Basis:** Architecture overview (`mqtt-security-overview`) and PMSS detail document (`phylax-mqtt-security-service-design`), each in the current version  
 **Reference implementation:** Phylax MQTT Security Service (PMSS), https://github.com/Noschvie/phylax-mqtt-security-service  
 **Machine-readable version:** `api/openapi.yaml` in the PMSS repository (OpenAPI 3.2.1, section 7.1)  
@@ -45,7 +45,7 @@
 - **Only Mosquitto with Dynamic Security.** The specification deliberately uses the DynSec terms and field names (`clients`, `groups`, `roles`, `acls`, `acltype`, `rolename` …). There is no separate abstraction model (decision on question 16, variant A). ✅ D-26
 - **TasmoFleet is never DynSec admin.** All changes to credentials and permissions go through this API. ✅ D-27
 - **The service holds no state.** Target state, diff, approval, drift report and backup are in TasmoFleet. The service provides the actual state via `GET /api/v1/export`. ✅ D-43
-- **Only managed objects can be changed.** Roles and groups with the prefix `tf_`, clients with `managed-by: pmss` in `textdescription`. Everything else can be read, but not changed (`403`). ✅ D-39
+- **Only managed objects can be changed.** Roles and groups with the prefix `tf_`, clients with `managed-by: pmss` in `textdescription` (meaning and rules: section 1.2). Everything else can be read, but not changed (`403`). ✅ D-39
 - **Field names:** Fields from DynSec keep their DynSec name (lower case, e.g. `textname`, `rolename`). The service's own fields are in camelCase (e.g. `etag`, `managed`, `authType`). ✅ S-8
 - **No specific identity provider.** The specification requires an OIDC provider with the properties from section 2.3. TasmoFleet handles differences between providers according to the rules in section 2.2. ✅ S-15
 
@@ -101,6 +101,34 @@
 | 7 | Devices and applications → Mosquitto | 1883 password, 8883 TLS + password, 8885 app certificate | – (overview 7.1) |
 
 TasmoFleet only knows connections 1, 2, 4 and 6. Whether PMSS or another implementation of this specification is behind (4) does not matter to TasmoFleet. The broker admin access (5) lies entirely within the security service.
+
+### 1.2 Object conventions (normative)
+
+✅ S-19: This section is **normative and versioned**. TasmoFleet and the service both rely on it, also when TasmoFleet drives Dynamic Security itself (handover, section 5.2). Every change to this section needs a version bump (section 7.2): an addition (new profile, new optional convention) is a minor version, a change that breaks existing installations is a new major version.
+
+**Managed objects: meaning of prefix and marker**
+
+- A **role or group** is managed if its name starts with the managed prefix (a new name must continue after it, `tf_` alone is refused). A **client** is managed if `textdescription` equals the managed marker exactly. Roles and groups carry no marker, clients carry no prefix (the user name is the Tasmota topic, so `%u` works).
+- Only managed objects are in the export (4.2) and can be changed. Everything else is **read-only for the API**, not invisible: it can be read by name, a change gets `403 not_managed`, and it is never touched (✅ D-39). This includes the bootstrap objects (`legacy-shared-user`, `role_legacy`, the admins, a health check user), which are unmanaged by design.
+- **Defaults:** prefix `tf_` for roles and groups, marker `managed-by: pmss`.
+- **Allowed characters:** a prefix has 1 to 32 characters from `A–Z a–z 0–9 . _ -`. A marker has 1 to 256 bytes of UTF-8 without control characters or line breaks. A prefix must not overlap the reserved names (`pmss-*` for clients, `role_security_manager`).
+- **Per deployment and fixed:** prefix and marker are set once per installation and never changed afterwards. Changing them orphans all managed objects: they stay in the broker, but are no longer managed (not in the export, `403 not_managed` on changes). The service checks the allowed characters at start-up and refuses to start with other values.
+- **`GET /api/v1/info` reports the effective values** (`managed`, section 4.1). Clients **must not** hard-code them but read them from `/info`. All names in this specification use the default prefix `tf_`; with another prefix, `tf_` is replaced by the configured one.
+
+**Names and profiles**
+
+| Convention | Defined in |
+|---|---|
+| Device role `tf_role_dev_<mac>`: MAC in lower case, 12 hex characters without separators; the topic is in `textname`; ACLs with the actual topics | 4.2 (S-7) |
+| `tf_role_tasmota` (with `tf_group_tasmota`): the four ACLs with `%u` from the export example, for password clients only | 4.2 |
+| `tf_role_homeassistant`: `tele/#` and `stat/#` with the deny rules on `stat/+/FILEDOWNLOAD` and `stat/+/FILEUPLOAD` (priority 10); command rights per installation | 4.2, 4.8, overview 4 |
+| `tf_role_mqtt_viewer` | 4.9 |
+| `tf_role_tasmofleet` | 4.10 |
+| Reserved names: `pmss-*` (clients), `role_security_manager` | 4.1 |
+
+**Export shape:** fields, sorting and keys as in section 4.2. Only managed objects are included.
+
+**Broker:** Mosquitto **2.1 or later**. DynSec substitutes `%u` and `%c` in ACL topics only from 2.1; in 2.0.x they are compared literally, so the profiles with `%u` do not work.
 
 ## 2. Authentication and authorisation
 
@@ -427,7 +455,7 @@ TasmoFleet needs only the following endpoints. The other endpoints of PMSS v1 (l
 
 ### 4.1 `GET /api/v1/info`
 
-✅ S-2: Required endpoint, scope `read`. It lets TasmoFleet recognise which service and which marker it is working with, without hard-coding these values. Prefix and marker are configurable in PMSS (✅ PMSS 6.4).
+✅ S-2: Required endpoint, scope `read`. It lets TasmoFleet recognise which service and which marker it is working with, without hard-coding these values. Prefix and marker are configurable in PMSS (✅ PMSS 6.4), but fixed per deployment (section 1.2, ✅ S-19).
 
 ```http
 GET /api/v1/info
@@ -436,7 +464,7 @@ Authorization: Bearer <token>
 
 ```json
 {
-  "apiVersion": "1.1",
+  "apiVersion": "1.2",
   "implementation": {
     "name": "phylax-mqtt-security-service",
     "version": "0.1.0"
@@ -466,8 +494,8 @@ Authorization: Bearer <token>
 | `apiVersion` | Version of this specification, `MAJOR.MINOR` |
 | `implementation` | Name and version of the implementation; for display only |
 | `broker` | Product and version of the broker; for display only |
-| `managed.rolePrefix`, `managed.groupPrefix` | Prefix that new roles or groups must carry |
-| `managed.clientMarker` | Content of `textdescription` of managed clients |
+| `managed.rolePrefix`, `managed.groupPrefix` | Prefix that new roles or groups must carry; objects without it are not managed |
+| `managed.clientMarker` | Content of `textdescription` of managed clients; compared as a whole |
 | `passwordPolicy` | Length and alphabet of the passwords |
 | `reservedNames` | Reserved names; `*` stands for any characters |
 | `limits.maxRequestBytes` | Largest allowed request body in bytes, at least 1048576 (1 MiB) ✅ S-11 |
@@ -476,7 +504,8 @@ Rules for TasmoFleet:
 
 - Read `GET /api/v1/info` before the first export of a session.
 - If the major version of `apiVersion` is not `1`, offer no changes and show the error.
-- Name new roles and groups with the prefixes from `managed`; check Tasmota topics against `reservedNames` (overview 12).
+- Name new roles and groups with the prefixes from `managed`; never hard-code prefix or marker; check Tasmota topics against `reservedNames` (overview 12).
+- Compare `managed` with the values used so far before switching over from direct DynSec management (section 5.2). If they differ, do not switch over.
 - Check a supplied password against `passwordPolicy` before sending.
 
 ### 4.2 `GET /api/v1/export`
@@ -497,7 +526,7 @@ Cache-Control: no-store
 ```json
 {
   "exportedAt": "2026-11-20T21:30:12Z",
-  "apiVersion": "1.1",
+  "apiVersion": "1.2",
   "clients": [
     {
       "username": "CN=homeassistant,O=mqtt-apps",
@@ -1043,6 +1072,34 @@ A controlled, automated password change is recommended. Once it works reliably w
 - **Audit** every change (who, which client, result), without the password.
 - Before regular automatic rotation is recommended, the sequence and the rollback are to be tested with `mqtt-acl-verify` (open).
 
+### 5.2 Handover from TasmoFleet path 1 to the service
+
+✅ S-20: In **path 1**, TasmoFleet drives Dynamic Security itself with its own restricted admin client and uses the object conventions of section 1.2. The conventions are the same as with the service, so an installation can switch to the service without recreating any object (hellwand/tasmofleet#1010). This section describes the switch.
+
+**Adoption is a compatibility check, not an import.** Version 1 has no adopt or import endpoint. Objects that path 1 created according to section 1.2 carry the prefix or marker and are managed by the service from the first request, so there is nothing to convert.
+
+- TasmoFleet calls `GET /api/v1/info` and checks the major version of `apiVersion` (`1`) and that `managed.rolePrefix`, `managed.groupPrefix` and `managed.clientMarker` equal the values that path 1 used. If they differ, TasmoFleet does **not** switch over: the existing objects would no longer be managed (section 1.2). The service is configured with the old values instead.
+- The bootstrap objects (`legacy-shared-user`, `role_legacy`, the admins, a health check user) stay unmanaged by design.
+- Objects created outside the conventions (e.g. with `mosquitto_ctrl`, without prefix or marker) are out of scope for version 1. They stay unmanaged and read-only until they are recreated through the API. An adoption endpoint can be added within 1.x if a use case appears.
+- The device passwords stay valid. The password hashes remain in DynSec and TasmoFleet keeps its stored passwords (section 3.3), so no device has to be reconfigured.
+
+**Order of steps:**
+
+1. **Prepare.** The service runs against the broker with its admin identity (`role_security_manager`, overview 5.2) and answers `GET /api/v1/info` and `GET /api/v1/export` with a `read` token. TasmoFleet runs in OIDC mode (section 2.2).
+2. **Freeze.** TasmoFleet stops writing in path 1. From here no change goes to the broker, neither directly nor via the service.
+3. **Check.** TasmoFleet does the compatibility check above, reads `GET /api/v1/export` and compares it with its target state like a drift report (section 6). Unexplained differences are resolved first, still in path 1, and the check starts again.
+4. **Remove the DynSec admin of TasmoFleet.** The service expects to be the only DynSec admin. Using break-glass (not TasmoFleet itself), the role of TasmoFleet's admin client loses its ACLs on `$CONTROL/dynamic-security/#`, or the client is deleted. Document the old definition beforehand (needed for the rollback). TasmoFleet continues as a normal MQTT client with `tf_role_tasmofleet` (section 4.10); this client has to be separate from the admin client. Check: the former admin client can no longer publish on `$CONTROL/dynamic-security/#`.
+5. **Switch.** TasmoFleet writes only through the service from now on (section 5, token exchange, approval). The first change is the diff of a drift report that is empty or has been approved.
+6. **Verify.** Export before and after a harmless change shows exactly that change; the audit of approvals in TasmoFleet contains it (D-51).
+
+**Rollback:**
+
+- **Before step 4**, nothing has been changed (steps 1 to 3 only read): abort and continue in path 1.
+- **After step 4**, break-glass restores the old admin definition of TasmoFleet and TasmoFleet continues in path 1. The objects need no conversion because both paths use the same conventions, and changes made through the service in the meantime are in the broker as usual. Path 1 and the service **never write at the same time**: before rolling back, stop writing through the service.
+- The old definition of the admin client is kept until step 6 has succeeded, and is then deleted.
+
+**When TasmoFleet switches broker management off** (back to manual operation, or the service is removed), the objects TasmoFleet created **stay** in the broker. Removal only happens on explicit request, never automatically.
+
 ## 6. Tasks of TasmoFleet
 
 | Task | |
@@ -1060,6 +1117,8 @@ A controlled, automated password change is recommended. Once it works reliably w
 | Only one running password change per client | ✅ S-5 |
 | Compare group membership via the group | ✅ S-4 |
 | Name device roles `tf_role_dev_<mac>` | ✅ S-7 |
+| Take prefix and marker from `GET /api/v1/info`, never hard-code them; do not switch over from direct DynSec management if they differ | ✅ S-19, S-20 |
+| Leave managed objects in the broker when broker management is switched off; remove them only on explicit request | ✅ S-20 |
 | Show warnings during approval | ✅ S-12 |
 | Request `write` only for `security-admin`, if rejected once `read` only, evaluate `scope` of the exchanged token | ✅ S-16 |
 | Offer only in OIDC mode; exchange a valid session token; call the token endpoint via the public URL | ✅ S-17 |
@@ -1092,6 +1151,15 @@ TasmoFleet does **not**: act on the broker as DynSec admin, publish on `$CONTROL
 - PMSS checks in CI that the operations of the file correspond exactly to the routes of the service and that every response recorded in the tests matches the file: status, required headers, body and error code (`test/openapi/check.py`).
 - Tools that do not yet know OpenAPI 3.2 may reject the file. 3.2 is backward compatible with 3.1; with the security scheme `deviceAuthorization`, however, the file uses a feature that only exists from 3.2.
 
+### 7.2 Changes of the version
+
+| Version | Changes |
+|---|---|
+| 1.2 | Object conventions as a normative section (1.2, S-19); profiles `tf_role_mqtt_viewer` (4.9) and `tf_role_tasmofleet` (4.10); deny of `stat/+/FILEUPLOAD` for Home Assistant; new warning `cmnd_receive_exposed` (3.6); recommendations on stored device passwords, security capability and password rotation (3.3, 2.2, 5.1, S-18); handover from direct DynSec management (5.2, S-20); `prefix` and `marker` are checked at start-up |
+| 1.1 | Previous version |
+
+The conventions in section 1.2 are part of the version: a change there needs a bump, see 1.2.
+
 ## 8. Decisions of this specification
 
 | No. | Decision | Section |
@@ -1114,6 +1182,8 @@ TasmoFleet does **not**: act on the broker as DynSec admin, publish on `$CONTROL
 | S-16 | Request `write` only for `security-admin`; if rejected, once `read` only; always evaluate `scope` of the exchanged token | 2.2 |
 | S-17 | Security Manager only in OIDC mode; exchange a valid session token; token endpoint via the same public URL as the login | 2.2, 5 |
 | S-18 | TasmoFleet stores the device password encrypted and permanently (D-54); the security capability should be separable from administration; password rotation is recommended | 2.2, 3.3, 5.1 |
+| S-19 | The object conventions (prefix and marker semantics, defaults, character sets, device role, profiles, export shape, Mosquitto 2.1) are normative and versioned; the values of prefix and marker are fixed per deployment and read from `/info` | 1.2 |
+| S-20 | Handover from direct DynSec management: adoption is a compatibility check, no import endpoint; the DynSec admin of TasmoFleet is removed; rollback via break-glass; objects stay when management is switched off | 5.2 |
 
 ## References
 

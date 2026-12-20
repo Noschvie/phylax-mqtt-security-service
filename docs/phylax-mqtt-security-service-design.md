@@ -971,7 +971,12 @@ Usernames:
 Anything created with `mosquitto_ctrl` is therefore automatically protected from
 the Security Service. The prefix and marker are configurable in the service
 (environment variables), so the interface is not tied to
-TasmoFleet (Overview question 16).
+TasmoFleet (Overview question 16). They are fixed per deployment: changing
+them orphans all managed objects. At start-up the service checks the values
+(prefix 1 to 32 characters from `A-Za-z0-9._-`, marker 1 to 256 bytes of UTF-8
+without control characters) and refuses to start with others (D-58, API spec
+1.2). The API specification defines the convention normatively; adopting
+objects of direct DynSec management needs no import, only matching values.
 
 Profiles with `%u` (e.g. `cmnd/%u/#`) are intended only for password clients;
 the subject name of a certificate client is not suitable

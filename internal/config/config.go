@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Environment variables read by Load.
@@ -307,6 +309,12 @@ func Load(getenv func(string) string) (Config, error) {
 			strings.HasPrefix("role_security_manager", p.val) {
 			errs = append(errs, fmt.Errorf("%s: %q overlaps the reserved names pmss-* and role_security_manager", p.env, p.val))
 		}
+		if msg := checkPrefix(p.val); msg != "" {
+			errs = append(errs, fmt.Errorf("%s: %s", p.env, msg))
+		}
+	}
+	if msg := checkMarker(cfg.Managed.ClientMarker); msg != "" {
+		errs = append(errs, fmt.Errorf("%s: %s", EnvClientMarker, msg))
 	}
 
 	if ka := cfg.MQTT.KeepAlive; ka%time.Second != 0 || ka > 65535*time.Second {
@@ -323,6 +331,44 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, errors.Join(errs...)
 	}
 	return cfg, nil
+}
+
+// Limits of the object conventions (specification 1.2): the values are fixed
+// per deployment and reported by GET /api/v1/info.
+const (
+	maxPrefixBytes = 32
+	maxMarkerBytes = 256
+)
+
+// checkPrefix returns "" or why a prefix for managed roles or groups is not
+// allowed: 1 to 32 characters from A-Z a-z 0-9 . _ -
+func checkPrefix(s string) string {
+	if s == "" || len(s) > maxPrefixBytes {
+		return fmt.Sprintf("1 to %d characters required", maxPrefixBytes)
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-') {
+			return "only A-Z, a-z, 0-9, '.', '_' and '-' are allowed"
+		}
+	}
+	return ""
+}
+
+// checkMarker returns "" or why the textdescription of managed clients is
+// not allowed. It is compared as a whole, so it must survive the round trip
+// through DynSec unchanged (Load already trims the value).
+func checkMarker(s string) string {
+	switch {
+	case s == "" || len(s) > maxMarkerBytes:
+		return fmt.Sprintf("1 to %d bytes required", maxMarkerBytes)
+	case !utf8.ValidString(s):
+		return "not valid UTF-8"
+	case strings.IndexFunc(s, unicode.IsControl) >= 0:
+		return "must not contain control characters or line breaks"
+
+	}
+	return ""
 }
 
 // checkOIDCURL: absolute https URL (http only with allowHTTP), without

@@ -133,9 +133,9 @@ All settings are environment variables with defaults. Invalid values stop the se
 | `PMSS_MQTT_KEY_FILE` | `/run/secrets/mqtt-client/pmss-admin.key` | Key of the client certificate |
 | `PMSS_MQTT_CLIENT_ID` | `pmss-` + random hex | MQTT client ID |
 | `PMSS_MQTT_KEEPALIVE` | `30s` | MQTT keep alive, whole seconds |
-| `PMSS_ROLE_PREFIX` | `tf_` | Prefix of managed roles |
-| `PMSS_GROUP_PREFIX` | `tf_` | Prefix of managed groups |
-| `PMSS_CLIENT_MARKER` | `managed-by: pmss` | `textdescription` of managed clients |
+| `PMSS_ROLE_PREFIX` | `tf_` | Prefix of managed roles; 1 to 32 characters from `A-Za-z0-9._-`. Fixed per deployment, never change it afterwards (specification 1.2) |
+| `PMSS_GROUP_PREFIX` | `tf_` | Prefix of managed groups; same rules as the role prefix |
+| `PMSS_CLIENT_MARKER` | `managed-by: pmss` | `textdescription` of managed clients; 1 to 256 bytes of UTF-8 without control characters. Fixed per deployment, never change it afterwards (specification 1.2) |
 | `PMSS_MAX_REQUEST_BYTES` | `1048576` | Largest request body, at least 1 MiB |
 | `PMSS_OIDC_ISSUER` | – | Fixed issuer of the OIDC provider, e.g. `https://kc.example.org/realms/pmss` (Keycloak) or `https://auth.example.org/application/o/pmss/` (authentik); `iss` must match exactly. Empty: API closed |
 | `PMSS_OIDC_AUDIENCE` | `phylax-mqtt-security-service` | Must be contained in `aud` |

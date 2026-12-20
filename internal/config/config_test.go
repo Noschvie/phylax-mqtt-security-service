@@ -178,6 +178,12 @@ func TestLoadManagedAndLimits(t *testing.T) {
 		"role prefix pmss-":         {EnvRolePrefix: "pmss-"},
 		"role prefix of reserved":   {EnvRolePrefix: "role_"},
 		"group prefix inside pmss-": {EnvGroupPrefix: "pm"},
+		"prefix with space":         {EnvRolePrefix: "x y_"},
+		"prefix with topic level":   {EnvGroupPrefix: "x/"},
+		"prefix too long":           {EnvRolePrefix: strings.Repeat("a", 33)},
+		"marker with line break":    {EnvClientMarker: "managed-by: pmss\nx"},
+		"marker too long":           {EnvClientMarker: strings.Repeat("m", 257)},
+		"marker not UTF-8":          {EnvClientMarker: "managed-by: \xff"},
 	} {
 		if _, err := Load(env(e)); err == nil {
 			t.Errorf("%s: accepted", name)

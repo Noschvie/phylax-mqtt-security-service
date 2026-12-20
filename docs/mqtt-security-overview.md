@@ -97,7 +97,7 @@ Client ID and user name are not the same. Dynamic Security distinguishes the use
 - `pmss-*` is reserved for the admin identities and their successors (`pmss-admin-2` etc.).
 - Tasmota topics must not start with `pmss-` and must not contain `=` or `,`; TasmoFleet blocks devices with an invalid topic.
 
-**Managed objects** (D-14, question 24): Roles and groups managed by PMSS carry the prefix `tf_` (e.g. `tf_role_tasmota`). Clients keep their name and are marked with `managed-by: pmss` in `textdescription`. PMSS only changes managed objects; anything created with `mosquitto_ctrl` stays protected.
+**Managed objects** (D-14, question 24): Roles and groups managed by PMSS carry the prefix `tf_` (e.g. `tf_role_tasmota`). Clients keep their name and are marked with `managed-by: pmss` in `textdescription`. PMSS only changes managed objects; anything created with `mosquitto_ctrl` stays protected. Prefix and marker are fixed per deployment and never changed afterwards (D-58); the specification defines them as a normative convention (API spec 1.2).
 
 ## 3. Functional permission model
 
@@ -721,6 +721,7 @@ Template for the DynSec commands: PMSS 6.2 and `testbroker-dynsec/dynsec-setup.t
 | D-55 | PMSS API accepts only tokens of the configured OIDC provider that users use to log in to TasmoFleet; Keycloak and authentik are tested (question 31) | ✅ Decided (specification S-15, PMSS SEC-15) |
 | D-56 | TasmoFleet requests `write` only for `security-admin`, falls back once to `read` if rejected, and evaluates `scope` of the exchanged token | ✅ Decided (specification S-16) |
 | D-57 | Security Manager only with OIDC login in TasmoFleet; tokens via the same public URL as the login | ✅ Decided (specification S-17, PMSS SEC-40) |
+| D-58 | Object conventions (prefix and marker semantics, character sets, profiles) are normative and versioned in the specification; values are fixed per deployment and read from `/info`; handover from direct DynSec management is a compatibility check without an adopt endpoint | ✅ Decided (specification S-19, S-20, v1.2) |
 
 ## 12. Requirements for TasmoFleet
 
