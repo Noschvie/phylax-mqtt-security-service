@@ -3,8 +3,11 @@
 package rules
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 )
 
 // ACLInput is an ACL as sent by the caller; Allow and Priority are pointers
@@ -112,4 +115,44 @@ func DenyWarnings(acls []ACL, pointer string) []Warning {
 		}
 	}
 	return warnings
+}
+
+// ExposureWarnings returns a warning for every allow rule of type
+// publishClientReceive that delivers Tasmota's MQTT file transfer commands
+// (cmnd/<topic>/FILEUPLOAD and FILEDOWNLOAD) of any device to the role: these
+// carry the device's MQTT password in clear text. Filters with a literal
+// topic level or %u do not cover every device and give no warning. Pointers refer to
+// the positions in the request list.
+func ExposureWarnings(acls []ACL, pointer string) []Warning {
+	warnings := []Warning{}
+	for i, a := range acls {
+		if !a.Allow || a.ACLType != "publishClientReceive" {
+			continue
+		}
+		for _, name := range []string{"FILEUPLOAD", "FILEDOWNLOAD"} {
+			if !filterCoversAll(a.Topic, []string{"cmnd", "*", name}) {
+				continue
+			}
+			warnings = append(warnings, Warning{
+				Code:    "cmnd_receive_exposed",
+				Pointer: fmt.Sprintf("%s/%d", pointer, i),
+				Detail: fmt.Sprintf("Allow rule for '%s' delivers 'cmnd/<topic>/%s', which carries the device MQTT password in clear text.",
+					a.Topic, name),
+			})
+			break
+		}
+	}
+	return warnings
+}
+
+// ACLWarnings returns all warnings for an ACL list, ordered by position.
+func ACLWarnings(acls []ACL, pointer string) []Warning {
+	all := append(DenyWarnings(acls, pointer), ExposureWarnings(acls, pointer)...)
+	slices.SortStableFunc(all, func(a, b Warning) int { return cmp.Compare(posOf(a.Pointer), posOf(b.Pointer)) })
+	return all
+}
+
+func posOf(pointer string) int {
+	n, _ := strconv.Atoi(pointer[strings.LastIndexByte(pointer, '/')+1:])
+	return n
 }

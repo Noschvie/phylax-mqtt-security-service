@@ -219,7 +219,7 @@ func (s *server) changeACLs(w http.ResponseWriter, r *http.Request, ev audit.Eve
 		return
 	}
 	// Warnings refer to the ACL list of the response.
-	s.respondRole(w, r, ev, &before, after, http.StatusOK, rules.DenyWarnings(fromModelACLs(after.ACLs), "/acls"))
+	s.respondRole(w, r, ev, &before, after, http.StatusOK, rules.ACLWarnings(fromModelACLs(after.ACLs), "/acls"))
 }
 
 func fromModelACLs(in []model.ACL) []rules.ACL {

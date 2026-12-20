@@ -178,6 +178,25 @@ func CheckTopicFilter(topic string) string {
 	return ""
 }
 
+// filterCoversAll reports whether filter matches every topic of the form
+// given by levels, where "*" stands for an arbitrary level. A literal level
+// or %u in place of "*" reaches only some topics and does not cover them.
+func filterCoversAll(filter string, levels []string) bool {
+	for i, f := range strings.Split(filter, "/") {
+		switch {
+		case f == "#":
+			return true
+		case i >= len(levels):
+			return false
+		case levels[i] == "*" && f != "+":
+			return false
+		case levels[i] != "*" && f != "+" && f != levels[i]:
+			return false
+		}
+	}
+	return len(strings.Split(filter, "/")) == len(levels)
+}
+
 // FiltersOverlap reports whether some topic matches both filters.
 func FiltersOverlap(a, b string) bool {
 	la, lb := strings.Split(a, "/"), strings.Split(b, "/")

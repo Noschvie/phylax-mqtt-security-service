@@ -690,7 +690,7 @@ func (s *server) handleCreateRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Location", "/api/v1/roles/"+escapePath(rl.Rolename))
-	s.respondRole(w, r, ev, nil, rl, http.StatusCreated, rules.DenyWarnings(acls, "/acls"))
+	s.respondRole(w, r, ev, nil, rl, http.StatusCreated, rules.ACLWarnings(acls, "/acls"))
 }
 
 func (s *server) handleReplaceACLs(w http.ResponseWriter, r *http.Request) {
@@ -739,7 +739,7 @@ func (s *server) handleReplaceACLs(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, ev, problem.New(problem.ReadbackMismatch, "The broker stored other ACLs than requested."))
 		return
 	}
-	s.respondRole(w, r, ev, &before, after, http.StatusOK, rules.DenyWarnings(acls, "/acls"))
+	s.respondRole(w, r, ev, &before, after, http.StatusOK, rules.ACLWarnings(acls, "/acls"))
 }
 
 func (s *server) handleDeleteRole(w http.ResponseWriter, r *http.Request) {

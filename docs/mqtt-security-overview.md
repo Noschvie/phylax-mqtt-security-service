@@ -171,11 +171,25 @@ addRoleACL role_homeassistant publishClientReceive stat/# allow
 addRoleACL role_homeassistant publishClientReceive stat/+/FILEDOWNLOAD deny 10
 ```
 
-Without a priority, both rules have priority 0 and the order is undefined.
+Without a priority, both rules have priority 0 and the order is undefined. For consistency, the same role also gets `publishClientReceive stat/+/FILEUPLOAD deny 10` (not yet tested; `stat/<topic>/FILEUPLOAD` carries only status, so the value is low). The read-only viewer gets the same two deny rules.
 
-**ACL fields in the PMSS API** (question 29, PMSS v0.11): `acltype` and `topic` are required, `allow` is **required without a default** (without `allow`, DynSec creates a deny rule), `priority` is optional (default 0). If a deny rule does not have a higher priority than an allow rule of the same type in the same role, PMSS returns a warning (`warnings` in the response).
+**File transfer topics** (Tasmota `xdrv_02_1_mqtt_file.ino`, issue #45): Tasmota requires the device's own MQTT password in the start message of every MQTT file transfer and rejects the transfer otherwise.
 
-The legacy role of the first migration still reads FILEDOWNLOAD, as before the migration. This ends when the legacy role is replaced.
+| Topic | Content | Sensitive |
+|---|---|---|
+| `cmnd/<topic>/FILEUPLOAD` start | `{"Password":"…","File":…,"Id":…,"Type":…,"Size":…}` | **yes, device MQTT password in clear text** |
+| `cmnd/<topic>/FILEUPLOAD` chunks | config / file content | yes, contains credentials |
+| `cmnd/<topic>/FILEDOWNLOAD` start | `{"Password":"…","Type":…}` | **yes, device MQTT password** |
+| `stat/<topic>/FILEUPLOAD` | status only | no |
+| `stat/<topic>/FILEDOWNLOAD` | config / file content | yes (denied above) |
+
+> **Invariant:** apart from the device itself (`cmnd/%u/#` and its device role), **no managed role may receive `cmnd/#`**, that is, hold `publishClientReceive` on `cmnd/#` or on a filter that matches `cmnd/<any topic>/FILEUPLOAD` or `FILEDOWNLOAD`. PMSS warns when a managed role gets such a rule (`cmnd_receive_exposed`, like `deny_priority_not_higher`). The warning does not prevent the change. **Limitation (GroupTopics):** device roles legitimately receive `cmnd/<GroupTopic>/#`, and a GroupTopic is shared by several devices. PMSS sees only the filter and cannot recognise a shared topic, so it gives no warning there. Instead, MQTT file transfers (`FILEUPLOAD`, `FILEDOWNLOAD`) must be sent only to the topic of the device itself, never to a GroupTopic or the FallbackTopic.
+
+**TLS:** The password travels in clear text in `cmnd/<topic>/FILEUPLOAD` and `FILEDOWNLOAD`. When MQTT backups are used, TLS between clients and broker is **recommended** (listener 8883, see hellwand/tasmofleet#856 and #857).
+
+**ACL fields in the PMSS API** (question 29, PMSS v0.11): `acltype` and `topic` are required, `allow` is **required without a default** (without `allow`, DynSec creates a deny rule), `priority` is optional (default 0). If a deny rule does not have a higher priority than an allow rule of the same type in the same role, PMSS returns a warning (`warnings` in the response). A warning (`cmnd_receive_exposed`) is also returned for an allow rule `publishClientReceive` on any filter that matches `cmnd/<topic>/FILEUPLOAD` or `cmnd/<topic>/FILEDOWNLOAD` for every topic, e.g. `cmnd/#`, `cmnd/+/#` or `cmnd/+/FILEUPLOAD` (invariant above).
+
+The legacy role of the first migration still reads FILEDOWNLOAD, as before the migration. This ends when the legacy role is replaced. **Exposure:** `role_legacy` (and any observer with read permission on `#`) also receives `cmnd/#` and therefore the device passwords during MQTT backups, until it is replaced.
 
 ## 5. Architecture
 

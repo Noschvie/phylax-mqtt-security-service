@@ -431,6 +431,15 @@ func TestRoles(t *testing.T) {
 	}
 	tag = rec.Header().Get("ETag")
 
+	// File transfer commands carry the device password: warn on cmnd/#.
+	rec = e.do(http.MethodPut, "/api/v1/roles/tf_role_ha/acls", `{"acls":[
+		{"acltype":"publishClientReceive","topic":"cmnd/#","allow":true}]}`, "If-Match", tag)
+	b = e.status(rec, 200, "")
+	if w, _ := b["warnings"].([]any); len(w) != 1 || w[0].(map[string]any)["code"] != "cmnd_receive_exposed" || w[0].(map[string]any)["pointer"] != "/acls/0" {
+		t.Errorf("warnings %v", b["warnings"])
+	}
+	tag = rec.Header().Get("ETag")
+
 	e.status(e.do(http.MethodPut, "/api/v1/roles/tf_role_ha/acls", `{}`, "If-Match", tag), 422, problem.ValidationFailed)
 	e.status(e.do(http.MethodPut, "/api/v1/roles/tf_role_ha/acls", `{"acls":[{"acltype":"subscribePattern","topic":"x"}]}`, "If-Match", tag), 422, problem.ValidationFailed)
 	e.status(e.do(http.MethodPut, "/api/v1/roles/role_legacy/acls", `{"acls":[]}`, "If-Match", tag), 403, problem.NotManaged)
