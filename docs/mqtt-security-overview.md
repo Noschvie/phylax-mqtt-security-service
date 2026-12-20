@@ -97,7 +97,7 @@ Client ID and user name are not the same. Dynamic Security distinguishes the use
 - `pmss-*` is reserved for the admin identities and their successors (`pmss-admin-2` etc.).
 - Tasmota topics must not start with `pmss-` and must not contain `=` or `,`; TasmoFleet blocks devices with an invalid topic.
 
-**Managed objects** (D-14, question 24): Roles and groups managed by PMSS carry the role or group prefix (default `tf_`, e.g. `tf_role_tasmota`; the values are in `managed.rolePrefix` and `managed.groupPrefix` of `GET /api/v1/info`). Clients keep their name and are marked with `managed-by: pmss` in `textdescription`. PMSS only changes managed objects; anything created with `mosquitto_ctrl` stays protected. The prefixes and the marker are fixed per deployment and never changed afterwards (D-58); the specification defines them as a normative convention (API spec 1.2).
+**Managed objects** (D-14, question 24): Roles and groups managed by PMSS carry the role or group prefix (default `tf_`, e.g. `tf_role_tasmota`). Clients keep their name and are marked in `textdescription` with the marker (default `managed-by: pmss`). The effective values are in `managed.rolePrefix`, `managed.groupPrefix` and `managed.clientMarker` of `GET /api/v1/info`. PMSS only changes managed objects; anything created with `mosquitto_ctrl` that does not follow the convention stays protected, while objects that do follow it count as managed (adoption, specification 5.2). The prefixes and the marker are fixed per deployment and never changed afterwards (D-58); the specification defines them as a normative convention (API spec 1.2).
 
 ## 3. Functional permission model
 
